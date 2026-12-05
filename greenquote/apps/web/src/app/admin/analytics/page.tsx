@@ -6,65 +6,79 @@ import {
   TrendingUp,
   IndianRupee,
   ShieldCheck,
-  Zap,
   Landmark,
   PiggyBank,
   Percent,
   Clock,
-  ArrowUpRight,
   Sun,
   Flame,
   Battery,
-  FileCheck2,
+  Info,
 } from "lucide-react";
+import { formatCurrency } from "@greenquote/shared";
+
+type Timeframe = "30d" | "quarter" | "ytd";
+
+const TIMEFRAMES: { id: Timeframe; label: string }[] = [
+  { id: "30d", label: "Last 30 days" },
+  { id: "quarter", label: "Q4 2026" },
+  { id: "ytd", label: "Year to date" },
+];
+
+/** Rupees → "₹4.85 Cr" (1 crore = 1,00,00,000). */
+const crore = (rupees: number) => `₹${(rupees / 10000000).toFixed(2)} Cr`;
+/** Rupees → "₹8.7 L" (1 lakh = 1,00,000). */
+const lakh = (rupees: number) => `₹${(rupees / 100000).toFixed(1)} L`;
 
 export default function PlatformAnalyticsPage() {
-  const [timeframe, setTimeframe] = useState<"30d" | "quarter" | "ytd">("quarter");
+  const [timeframe, setTimeframe] = useState<Timeframe>("quarter");
 
+  // Sample figures (all amounts in rupees). Not yet read from GET /v1/admin/analytics.
   const analytics = {
     originations: {
-      totalVolume: 4850000,
+      totalVolume: 48500000,
       totalFunded: 142,
       activePipeline: 42,
-      avgLoanAmount: 34154,
-      avgApr: 6.45,
+      avgLoanAmount: 341549,
+      avgApr: 7.62,
+      marketBenchmarkApr: 9.99,
       dealerFeeSavings: 873000, // 18% average dealer fee avoided
     },
     technology: [
-      { name: "Cold-Climate Heat Pumps", pct: 64, volume: 3104000, count: 91, icon: Flame, color: "bg-blue-500" },
-      { name: "Rooftop Solar PV", pct: 28, volume: 1358000, count: 40, icon: Sun, color: "bg-amber-500" },
-      { name: "Home Battery Storage", pct: 8, volume: 388000, count: 11, icon: Battery, color: "bg-emerald-500" },
+      { name: "Cold-Climate Heat Pumps", pct: 64, volume: 31040000, count: 91, icon: Flame, color: "bg-blue-500" },
+      { name: "Rooftop Solar PV", pct: 28, volume: 13580000, count: 40, icon: Sun, color: "bg-amber-500" },
+      { name: "Home Battery Storage", pct: 8, volume: 3880000, count: 11, icon: Battery, color: "bg-emerald-500" },
     ],
     lenders: [
       {
-        id: "lnd_vermont_cu",
-        name: "Vermont Clean Energy CU",
-        fundedVolume: 2150000,
+        id: "lnd_sbi",
+        name: "State Bank of India (Surya Ghar Solar Loan)",
+        fundedVolume: 21500000,
         loanCount: 63,
         approvalRate: 78.5,
         medianTimeSec: 42,
-        avgApr: 5.85,
-        rating: "A+ Prime",
+        avgApr: 7.05,
+        rating: "Public sector bank",
       },
       {
-        id: "lnd_greenpenny",
-        name: "Greenpenny Clean Energy Bank",
-        fundedVolume: 1720000,
+        id: "lnd_tata_capital",
+        name: "Tata Capital Clean Energy / Rooftop Loan",
+        fundedVolume: 17200000,
         loanCount: 50,
         approvalRate: 74.2,
         medianTimeSec: 38,
-        avgApr: 6.95,
-        rating: "A Community",
+        avgApr: 8.35,
+        rating: "NBFC",
       },
       {
-        id: "lnd_climate_first",
-        name: "Climate First Specialty POS",
-        fundedVolume: 980000,
+        id: "lnd_ireda",
+        name: "IREDA Green Energy Finance",
+        fundedVolume: 9800000,
         loanCount: 29,
         approvalRate: 82.1,
         medianTimeSec: 29,
-        avgApr: 7.80,
-        rating: "Specialty Clean POS",
+        avgApr: 7.6,
+        rating: "Government NBFC",
       },
     ],
     complianceMetrics: {
@@ -76,283 +90,250 @@ export default function PlatformAnalyticsPage() {
     },
   };
 
+  const benchmarkGapBps = Math.round((analytics.originations.marketBenchmarkApr - analytics.originations.avgApr) * 100);
+
+  const complianceRows: { label: string; value: string; tone: "good" | "neutral" }[] = [
+    { label: "Cash price matches loan price", value: analytics.complianceMetrics.cashFinanceParityRate, tone: "good" }, // FR-308
+    { label: "Highest installer buy-down (cap 5%)", value: analytics.complianceMetrics.maxBuyDownObserved, tone: "neutral" }, // FR-603
+    { label: "Decline reasons sent (Fair Practices Code), average", value: analytics.complianceMetrics.ecoaNoticeDeliveryAvgDays, tone: "good" }, // CMP-02
+    { label: "Key Fact Statement acknowledged before signing", value: analytics.complianceMetrics.tilaAcknowledgmentRate, tone: "good" }, // FR-703
+    { label: "3-day cooling-off respected", value: analytics.complianceMetrics.rescissionHoldCompliance, tone: "good" }, // CMP-08
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8">
-        {/* Page Title & Timeframe Selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
-              <span>Clean Energy Originations & Platform Analytics</span>
-              <span className="text-xs bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold px-2 py-0.5 rounded-full">
-                S14 Executive View
-              </span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Portfolio-wide origination volume, multi-lender conversion, zero dealer fee impact, and compliance telemetry.
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-8 lg:px-8">
+      {/* Page Title & Timeframe Selector */}
+      <div className="space-y-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Analytics</h1>
+            <p className="mt-1 text-sm text-ink-soft">
+              Loan volume, lender performance and compliance checks across the platform.
             </p>
           </div>
 
-          <div className="flex items-center space-x-1 bg-white border border-slate-200 p-1 rounded-xl shadow-sm text-xs font-semibold text-slate-600 overflow-x-auto whitespace-nowrap">
-            <button
-              onClick={() => setTimeframe("30d")}
-              className={`px-3 py-1.5 rounded-lg transition ${
-                timeframe === "30d" ? "bg-slate-900 text-white" : "hover:text-slate-900"
-              }`}
-            >
-              Last 30 Days
-            </button>
-            <button
-              onClick={() => setTimeframe("quarter")}
-              className={`px-3 py-1.5 rounded-lg transition ${
-                timeframe === "quarter" ? "bg-slate-900 text-white" : "hover:text-slate-900"
-              }`}
-            >
-              Q4 2026 (Active)
-            </button>
-            <button
-              onClick={() => setTimeframe("ytd")}
-              className={`px-3 py-1.5 rounded-lg transition ${
-                timeframe === "ytd" ? "bg-slate-900 text-white" : "hover:text-slate-900"
-              }`}
-            >
-              Year-to-Date
-            </button>
-          </div>
-        </div>
-
-        {/* Top KPI Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Total Origination Volume */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold uppercase tracking-wider">Origination Volume</span>
-              <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                <IndianRupee className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-black text-slate-900">
-              ₹{(analytics.originations.totalVolume / 1000000).toFixed(2)} Cr
-            </div>
-            <div className="flex items-center text-[11px] text-emerald-600 font-semibold space-x-1">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>+18.4% vs previous quarter · {analytics.originations.totalFunded} loans</span>
-            </div>
-          </div>
-
-          {/* Card 2: Zero Dealer Fee Savings */}
-          <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-sm space-y-2 relative overflow-hidden">
-            <div className="absolute top-0 right-0 bg-emerald-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-bl">
-              FR-308 Parity
-            </div>
-            <div className="flex items-center justify-between text-emerald-800">
-              <span className="text-xs font-semibold uppercase tracking-wider">Dealer Fees Saved</span>
-              <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-                <PiggyBank className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-black text-emerald-700">
-              ₹{(analytics.originations.dealerFeeSavings / 100000).toFixed(1)} L
-            </div>
-            <p className="text-[11px] text-slate-500">
-              18% avg dealer fee eliminated for clean energy consumers
-            </p>
-          </div>
-
-          {/* Card 3: Weighted Avg APR */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold uppercase tracking-wider">Portfolio Weighted APR</span>
-              <div className="p-2 bg-purple-50 text-purple-600 rounded-lg">
-                <Percent className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-black text-slate-900">{analytics.originations.avgApr}%</div>
-            <div className="text-[11px] text-slate-500">
-              Market benchmark: 9.99% · <strong>354 bps lower</strong>
-            </div>
-          </div>
-
-          {/* Card 4: Active Project Pipeline */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold uppercase tracking-wider">Active Pipeline</span>
-              <div className="p-2 bg-amber-50 text-amber-600 rounded-lg">
-                <Clock className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-black text-slate-900">{analytics.originations.activePipeline} Deals</div>
-            <div className="text-[11px] text-slate-500">
-              ₹1.43 Cr in underwriting, e-sign & installation
-            </div>
-          </div>
-        </div>
-
-        {/* Middle Section: Technology Adoption & Compliance Metrics */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Technology Adoption Breakdown */}
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Equipment Technology Mix</h2>
-                <p className="text-xs text-slate-500">Financed clean energy assets certified via MNRE ALMM & BEE Star</p>
-              </div>
-              <span className="text-xs font-semibold text-slate-400">142 Funded Installations</span>
-            </div>
-
-            <div className="space-y-4">
-              {analytics.technology.map((tech) => {
-                const Icon = tech.icon;
+          <div className="-mx-4 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:shrink-0 sm:px-0">
+            <div role="group" aria-label="Timeframe" className="inline-flex gap-1 rounded-xl border border-line bg-white p-1 shadow-sm">
+              {TIMEFRAMES.map((option) => {
+                const active = timeframe === option.id;
                 return (
-                  <div key={tech.name} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center space-x-2">
-                        <Icon className="w-4 h-4 text-slate-600" />
-                        <span className="font-bold text-slate-800">{tech.name}</span>
-                        <span className="text-slate-400">({tech.count} projects)</span>
-                      </div>
-                      <div className="font-mono text-slate-900 font-bold">
-                        ₹{(tech.volume / 1000000).toFixed(2)} Cr ({tech.pct}%)
-                      </div>
-                    </div>
-                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                      <div className={`h-full ${tech.color} rounded-full`} style={{ width: `${tech.pct}%` }} />
-                    </div>
-                  </div>
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setTimeframe(option.id)}
+                    className={`min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
+                      active ? "bg-ink text-white" : "text-ink-soft hover:bg-mist hover:text-ink"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
                 );
               })}
             </div>
-
-            <div className="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="p-2.5 rounded-lg bg-slate-50">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Avg Ticket</span>
-                <span className="font-bold text-slate-900 font-mono">₹2,34,000</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Surya Ghar Subsidy Netting</span>
-                <span className="font-bold text-emerald-700 font-mono">94.8%</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Serial Match Rate</span>
-                <span className="font-bold text-slate-900 font-mono">98.2%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Regulatory Compliance Health */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center space-x-1.5">
-                <ShieldCheck className="w-4 h-4 text-purple-600" />
-                <span>Regulatory Health Check</span>
-              </h2>
-              <p className="text-xs text-slate-500">Automated legal & compliance gates</p>
-            </div>
-
-            <div className="divide-y divide-slate-100 text-xs">
-              <div className="py-2.5 flex justify-between items-center">
-                <span className="text-slate-600">Cash/Finance Parity (FR-308)</span>
-                <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  {analytics.complianceMetrics.cashFinanceParityRate}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center">
-                <span className="text-slate-600">Max Buy-Down (Capped 5%)</span>
-                <span className="font-mono font-bold text-slate-900 bg-slate-50 px-2 py-0.5 rounded">
-                  {analytics.complianceMetrics.maxBuyDownObserved}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center">
-                <span className="text-slate-600">RBI Fair Lending Code Delivery</span>
-                <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  {analytics.complianceMetrics.ecoaNoticeDeliveryAvgDays}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center">
-                <span className="text-slate-600">RBI Key Fact Statement (KFS) Signed</span>
-                <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  {analytics.complianceMetrics.tilaAcknowledgmentRate}
-                </span>
-              </div>
-              <div className="py-2.5 flex justify-between items-center">
-                <span className="text-slate-600">3-Day RBI Cooling-Off Hold</span>
-                <span className="font-mono font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded">
-                  {analytics.complianceMetrics.rescissionHoldCompliance}
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <Link
-                href="/admin/review-queue"
-                className="w-full text-center block bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 rounded-lg transition"
-              >
-                Go to Operations Review Queue →
-              </Link>
-            </div>
           </div>
         </div>
 
-        {/* Bottom Section: Multi-Lender Network Performance */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
-                <Landmark className="w-4 h-4 text-blue-600" />
-                <span>Multi-Lender Partner Network (FR-601, FR-604)</span>
-              </h2>
-              <p className="text-xs text-slate-500">
-                Parallel soft-pull fan-out performance, approval rates, and origination distribution.
-              </p>
+        <p className="flex items-start gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink-soft">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+          <span>Sample figures. Live analytics aren&apos;t connected yet, so the timeframe doesn&apos;t change the numbers.</span>
+        </p>
+      </div>
+
+      {/* Top KPI Metric Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* Card 1: Total Origination Volume */}
+        <div className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center justify-between gap-3 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Loan volume</span>
+            <span className="hidden shrink-0 rounded-lg sm:inline-flex bg-blue-50 p-2 text-blue-600">
+              <IndianRupee className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">{crore(analytics.originations.totalVolume)}</p>
+          <p className="flex items-start gap-1 text-xs font-semibold text-emerald-700">
+            <TrendingUp className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="tabular">+18.4% on last quarter · {analytics.originations.totalFunded} loans</span>
+          </p>
+        </div>
+
+        {/* Card 2: Zero Dealer Fee Savings (FR-308 parity) — homeowner savings, so the sun accent */}
+        <div className="space-y-2 rounded-2xl border border-sun/40 bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center justify-between gap-3 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Dealer fees saved</span>
+            <span className="hidden shrink-0 rounded-lg sm:inline-flex bg-sun-light p-2 text-sun-dark">
+              <PiggyBank className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">{lakh(analytics.originations.dealerFeeSavings)}</p>
+          <p className="text-xs text-ink-muted">Financed at the cash price, with no 18% dealer markup</p>
+        </div>
+
+        {/* Card 3: Weighted Avg APR */}
+        <div className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center justify-between gap-3 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Weighted average APR</span>
+            <span className="hidden shrink-0 rounded-lg sm:inline-flex bg-purple-50 p-2 text-purple-600">
+              <Percent className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">{analytics.originations.avgApr}%</p>
+          <p className="text-xs text-ink-muted tabular">
+            Market average {analytics.originations.marketBenchmarkApr}% ·{" "}
+            <strong className="font-semibold text-ink-soft">{benchmarkGapBps} bps lower</strong>
+          </p>
+        </div>
+
+        {/* Card 4: Active Project Pipeline */}
+        <div className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center justify-between gap-3 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Active pipeline</span>
+            <span className="hidden shrink-0 rounded-lg sm:inline-flex bg-amber-50 p-2 text-amber-600">
+              <Clock className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">{analytics.originations.activePipeline} deals</p>
+          <p className="text-xs text-ink-muted tabular">₹1.43 Cr in underwriting, e-sign or installation</p>
+        </div>
+      </div>
+
+      {/* Middle Section: Technology Adoption & Compliance Metrics */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Technology Adoption Breakdown */}
+        <section className="space-y-5 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6 lg:col-span-2">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-semibold text-ink">Equipment mix</h2>
+              <p className="text-sm text-ink-soft">Financed equipment, certified through MNRE ALMM and BEE star ratings</p>
             </div>
-            <span className="text-xs font-semibold text-slate-400">Strict Neutral Sorting (No Paid Placement)</span>
+            <span className="text-xs font-semibold text-ink-muted tabular">
+              {analytics.originations.totalFunded} funded installs
+            </span>
           </div>
 
-          <div className="divide-y divide-slate-100">
-            {analytics.lenders.map((lender) => (
-              <div
-                key={lender.id}
-                className="py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-bold text-slate-900 text-sm">{lender.name}</span>
-                    <span className="text-[10px] font-semibold bg-blue-50 text-blue-700 px-2 py-0.5 rounded border border-blue-200">
-                      {lender.rating}
-                    </span>
+          <div className="space-y-4">
+            {analytics.technology.map((tech) => {
+              const Icon = tech.icon;
+              return (
+                <div key={tech.name} className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sm">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+                      <span className="font-semibold text-ink">{tech.name}</span>
+                      <span className="text-xs text-ink-muted tabular">{tech.count} projects</span>
+                    </div>
+                    <div className="font-semibold text-ink tabular">
+                      {crore(tech.volume)} <span className="font-normal text-ink-muted">({tech.pct}%)</span>
+                    </div>
                   </div>
-                  <div className="flex items-center space-x-4 text-xs text-slate-500">
-                    <span>
-                      Median Time to Offer: <strong>{lender.medianTimeSec}s</strong>
-                    </span>
-                    <span>·</span>
-                    <span>
-                      Approval Rate: <strong>{lender.approvalRate}%</strong>
-                    </span>
-                    <span>·</span>
-                    <span>
-                      Avg APR: <strong>{lender.avgApr}%</strong>
-                    </span>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-mist">
+                    <div className={`h-full ${tech.color} rounded-full`} style={{ width: `${tech.pct}%` }} />
                   </div>
                 </div>
+              );
+            })}
+          </div>
 
-                <div className="flex items-center space-x-6 text-right">
-                  <div>
-                    <span className="text-xs text-slate-400 font-semibold block">Total Funded</span>
-                    <span className="text-base font-bold text-slate-900 font-mono">
-                      ₹{(lender.fundedVolume / 1000000).toFixed(2)} Cr
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-xs text-slate-400 font-semibold block">Loans</span>
-                    <span className="text-base font-bold text-slate-900 font-mono">{lender.loanCount}</span>
-                  </div>
-                </div>
+          <dl className="grid grid-cols-3 gap-2 border-t border-line pt-4 text-center">
+            <div className="rounded-lg bg-mist p-2.5">
+              <dt className="text-[11px] font-semibold text-ink-muted">Average loan</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-ink tabular">
+                {formatCurrency(analytics.originations.avgLoanAmount * 100, "INR")}
+              </dd>
+            </div>
+            <div className="rounded-lg bg-mist p-2.5">
+              <dt className="text-[11px] font-semibold text-ink-muted">Subsidy netted</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-emerald-700 tabular">94.8%</dd>
+            </div>
+            <div className="rounded-lg bg-mist p-2.5">
+              <dt className="text-[11px] font-semibold text-ink-muted">Serial match</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-ink tabular">98.2%</dd>
+            </div>
+          </dl>
+        </section>
+
+        {/* Regulatory Compliance Health */}
+        <section className="flex flex-col rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
+          <h2 className="flex items-center gap-1.5 font-display text-lg font-semibold text-ink">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-purple-600" aria-hidden />
+            Compliance checks
+          </h2>
+          <p className="text-sm text-ink-soft">Automatic checks on every loan</p>
+
+          <dl className="mt-3 divide-y divide-line text-sm">
+            {complianceRows.map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
+                <dt className="min-w-0 text-ink-soft">{row.label}</dt>
+                <dd
+                  className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold tabular ${
+                    row.tone === "good" ? "bg-emerald-50 text-emerald-700" : "bg-mist text-ink"
+                  }`}
+                >
+                  {row.value}
+                </dd>
               </div>
             ))}
+          </dl>
+
+          <Link
+            href="/admin/review-queue"
+            className="mt-auto inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-leaf px-4 text-sm font-semibold text-white transition-colors hover:bg-leaf-dark"
+          >
+            Open review queue
+          </Link>
+        </section>
+      </div>
+
+      {/* Bottom Section: Multi-Lender Network Performance (FR-601, FR-604) */}
+      <section className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-2 border-b border-line pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-ink">
+              <Landmark className="h-4 w-4 shrink-0 text-leaf" aria-hidden />
+              Lender performance
+            </h2>
+            <p className="text-sm text-ink-soft">How fast each lender answers soft credit checks, how often it approves, and what it has funded.</p>
           </div>
+          <span className="text-xs font-semibold text-ink-muted sm:shrink-0">Ranked neutrally. No paid placement.</span>
         </div>
-      </main>
-    </div>
+
+        <div className="divide-y divide-line">
+          {analytics.lenders.map((lender) => (
+            <div key={lender.id} className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between md:gap-6">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="break-words text-sm font-semibold text-ink">{lender.name}</span>
+                  <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200">
+                    {lender.rating}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-ink-muted tabular">
+                  <span>
+                    Median time to offer <strong className="font-semibold text-ink-soft">{lender.medianTimeSec} s</strong>
+                  </span>
+                  <span>
+                    Approval rate <strong className="font-semibold text-ink-soft">{lender.approvalRate}%</strong>
+                  </span>
+                  <span>
+                    Average APR <strong className="font-semibold text-ink-soft">{lender.avgApr}%</strong>
+                  </span>
+                </div>
+              </div>
+
+              <dl className="flex gap-6 md:shrink-0 md:text-right">
+                <div>
+                  <dt className="text-xs font-semibold text-ink-muted">Total funded</dt>
+                  <dd className="font-display text-base font-semibold text-ink tabular">{crore(lender.fundedVolume)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold text-ink-muted">Loans</dt>
+                  <dd className="font-display text-base font-semibold text-ink tabular">{lender.loanCount}</dd>
+                </div>
+              </dl>
+            </div>
+          ))}
+        </div>
+      </section>
+    </main>
   );
 }

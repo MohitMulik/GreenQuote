@@ -138,9 +138,7 @@ export const PrequalificationSubmitSchema = z.object({
     path: ["panNumber"],
   }),
   consent: z.object({
-    softPullAgreed: z.literal(true, {
-      errorMap: () => ({ message: "Credit bureau (CIBIL / Experian) soft-pull consent is required." }),
-    }),
+    softPullAgreed: z.literal(true, { message: "Credit bureau (CIBIL / Experian) soft-pull consent is required." }),
     tcpaAgreed: z.boolean().default(true),
     consentVersion: safeString.default("2026-v1"),
   }),
@@ -149,19 +147,13 @@ export const PrequalificationSubmitSchema = z.object({
 export const ESignSubmitSchema = z.object({
   offerId: safeString,
   signatureDataUrl: z.string().min(20, "Valid signature drawing required."),
-  esignConsentAgreed: z.literal(true, {
-    errorMap: () => ({ message: "Aadhaar / Information Technology Act 2000 electronic disclosure consent required." }),
-  }),
-  tilaAcknowledged: z.literal(true, {
-    errorMap: () => ({ message: "Key Fact Statement (KFS) & lending disclosure acknowledgment required." }),
-  }),
+  esignConsentAgreed: z.literal(true, { message: "Aadhaar / Information Technology Act 2000 electronic disclosure consent required." }),
+  tilaAcknowledged: z.literal(true, { message: "Key Fact Statement (KFS) & lending disclosure acknowledgment required." }),
 });
 
 export const HomeownerCompletionConfirmSchema = z.object({
   milestoneId: safeString,
-  confirmed: z.literal(true, {
-    errorMap: () => ({ message: "You must confirm job completion to release payout." }),
-  }),
+  confirmed: z.literal(true, { message: "You must confirm job completion to release payout." }),
   feedbackRating: z.number().int().min(1).max(5).optional(),
 });
 

@@ -1,4 +1,4 @@
-name: GreenQuote CI Pipeline
+name: GreenQuote CI
 
 on:
   push:
@@ -6,9 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
-    name: Typecheck, Test & Production Build
+    name: Typecheck, lint, unit tests, production build & API smoke test
     runs-on: ubuntu-latest
 
     services:
@@ -21,38 +25,55 @@ jobs:
       run:
         working-directory: greenquote
 
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: "npm"
+          node-version: 22
+          cache: npm
           cache-dependency-path: greenquote/package-lock.json
 
-      - name: Install Monorepo Dependencies
+      # Same command Vercel runs (see apps/web/vercel.json) — fails if package-lock.json drifts.
+      - name: Install (npm ci)
         run: npm ci
 
-      - name: Build Shared Packages
-        run: npm run build --workspace=@greenquote/shared
-
-      - name: TypeScript Typecheck Across All Workspaces (QG-1)
+      - name: Typecheck (shared → web, ui)
         run: npm run typecheck
 
-      - name: Run Monorepo Test Suites (49 tests)
-        env:
-          PORT: 4000
-          NODE_ENV: test
-          MONGODB_URI: mongodb://localhost:27017/greenquote_test
-          JWT_SECRET: super_secret_test_jwt_key_32_characters_minimum!!
-          JWT_REFRESH_SECRET: super_secret_test_refresh_key_32_chars_min!!
-          PII_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-        run: npm run test
+      - name: Lint
+        run: npm run lint
 
-      - name: Next.js 14 Production Build
+      - name: Unit tests (financial engine)
+        run: npm test
+
+      # Built WITHOUT any secrets, exactly like a fresh Vercel/Render build.
+      - name: Production build
+        run: npm run build
+
+      - name: Start production server
         env:
-          NEXT_PUBLIC_API_URL: http://localhost:4000
-          NEXT_TELEMETRY_DISABLED: 1
-        run: npm run build --workspace=@greenquote/web
+          NODE_ENV: production
+          PORT: 3000
+          MONGODB_URI: mongodb://localhost:27017/greenquote_ci
+          JWT_SECRET: ci_only_jwt_secret_value_minimum_32_characters
+          JWT_REFRESH_SECRET: ci_only_refresh_secret_value_minimum_32_chars
+          PII_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        run: |
+          npm run start > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/health > /dev/null && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: API smoke test (auth, homeowner journey, four-eyes, security guards)
+        run: npm run test:smoke -- http://localhost:3000
+
+      - name: Server log
+        if: always()
+        run: cat server.log || true

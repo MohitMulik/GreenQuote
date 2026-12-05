@@ -7,11 +7,11 @@ import { AppError } from "@/server/lib/errors";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { entityId: string } }
+  { params }: { params: Promise<{ entityId: string }> }
 ) {
   try {
     requireAuth(req, ["operations"]);
-    const { entityId } = params;
+    const { entityId } = await params;
     if (!entityId) {
       throw new AppError(400, "MISSING_ENTITY_ID", "entityId is required.");
     }

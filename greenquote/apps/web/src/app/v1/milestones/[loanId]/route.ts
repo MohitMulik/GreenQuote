@@ -2,21 +2,16 @@ import { NextRequest } from "next/server";
 import { connectDatabase } from "@/server/db";
 import { requireAuth, jsonResponse, errorResponse } from "@/server/auth/session";
 import { milestonesService } from "@/server/modules/milestones/milestones.service";
-import { AppError } from "@/server/lib/errors";
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { loanId: string } }
-) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ loanId: string }> }) {
   try {
-    requireAuth(req);
-    const { loanId } = params;
-    if (!loanId) {
-      throw new AppError(400, "BAD_REQUEST", "Loan ID required.");
-    }
+    const user = requireAuth(req, ["contractor_owner", "contractor_advisor", "operations"]);
+    const { loanId } = await params;
 
     await connectDatabase();
-    const milestones = await milestonesService.getMilestonesByLoan(loanId);
+    // Contractors only see milestones for their own organisation; operations see everything.
+    const contractorId = user.role === "operations" ? undefined : user.contractorId ?? "__none__";
+    const milestones = await milestonesService.getMilestonesByLoan(loanId, contractorId);
     return jsonResponse(milestones);
   } catch (err) {
     return errorResponse(err);

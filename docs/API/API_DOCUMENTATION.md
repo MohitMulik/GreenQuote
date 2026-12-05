@@ -1,7 +1,7 @@
 # GreenQuote — REST API Specification
 ## Version 1.0 — OpenAPI/REST Standards
 
-**Base URL:** `https://api.greenquote.io/v1` (Production) / `http://localhost:4000/v1` (Development)  
+**Base URL:** `https://api.greenquote.io/v1` (Production) / `http://localhost:3000/v1` (Development, same origin as the web app)  
 **Authentication Schemes:**
 - **Contractor / Lender / Operations:** `Bearer <JWT_TOKEN>` or `httpOnly` secure session cookie.
 - **Homeowner Portal:** Signed token link + OTP authentication.

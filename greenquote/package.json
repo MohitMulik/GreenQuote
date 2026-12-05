@@ -8,17 +8,19 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w apps/web",
-    "start": "npm run start -w apps/web",
-    "build": "npm run build -w apps/web",
-    "lint": "npm run lint -w apps/web",
-    "test": "npm run test:e2e -w apps/web",
-    "test:e2e": "npm run test:e2e -w apps/web",
+    "dev": "npm run build -w @greenquote/shared && npm run dev -w @greenquote/web",
+    "build": "npm run build -w @greenquote/web",
+    "start": "npm run start -w @greenquote/web",
+    "lint": "npm run lint -w @greenquote/web",
+    "test": "npm run test -w @greenquote/shared",
+    "test:e2e": "npm run test:e2e -w @greenquote/web",
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "seed": "npm run build -w @greenquote/shared && npm run seed -w @greenquote/web",
     "pretypecheck": "npm run build -w @greenquote/shared",
-    "typecheck": "npm run typecheck -w apps/web",
+    "typecheck": "npm run typecheck -w @greenquote/web && npm run typecheck -w @greenquote/ui",
     "clean": "npm run clean --workspaces --if-present"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.9.0"
   }
 }

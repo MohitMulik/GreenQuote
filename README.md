@@ -3,7 +3,7 @@
 > **A production-grade FinTech point-of-sale (POS) lending and subsidy orchestration platform connecting rooftop solar installers, residential homeowners, and institutional green lenders (State Bank of India, Tata Capital, IREDA) with ₹0 dealer fees, verified MNRE ALMM hardware catalogs, and strict RBI Digital Lending compliance.**
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-blue.svg)](https://www.typescriptlang.org/)
-[![Next.js](https://img.shields.io/badge/Next.js-14.2-black.svg)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Atlas%207.0-green.svg)](https://www.mongodb.com/)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38bdf8.svg)](https://tailwindcss.com/)
@@ -36,7 +36,7 @@ Residential clean energy adoption in India (rooftop solar, hybrid inverters, bat
 
 ```mermaid
 flowchart TD
-    subgraph Client ["Client Layer (Next.js 14 App Router)"]
+    subgraph Client ["Client Layer (Next.js 15 App Router, React 19)"]
         UI_HOME["Homeowner Portal /quote/[token]"]
         UI_BUILDER["Installer Quote Builder /contractor/quote/new"]
         UI_PIPELINE["Installer Pipeline /contractor/pipeline"]
@@ -44,7 +44,7 @@ flowchart TD
         UI_ADMIN["Admin & Compliance /admin/review-queue"]
     end
 
-    subgraph Gateway ["API & Service Layer (Express.js / TypeScript)"]
+    subgraph Gateway ["API Layer (Next.js Route Handlers under /v1, Node.js runtime)"]
         AUTH["Auth & MFA Service"]
         QUOTES["Quote & Pricing Engine (₹)"]
         PREQUAL["Multi-Lender Fan-Out Service"]
@@ -76,14 +76,13 @@ flowchart TD
 ```
 greenquote/
 ├── apps/
-│   ├── web/             # Next.js 14 App Router frontend (Tailwind CSS, Lucide Icons)
-│   │   ├── src/app/     # Homeowner quote, Installer pipeline, Lender dashboard, Admin console
-│   │   └── src/lib/     # API client and responsive layout helpers
-│   ├── api/             # Modular Express.js REST API
-│   │   ├── src/modules/ # Quotes, Prequalification, Offers, Milestones, KYB, OCR
-│   │   ├── src/security/# AES-256-GCM PII encryption vault (PAN, banking credentials)
-│   │   └── src/scripts/ # Database seed automation
-│   └── worker/          # Background worker queue for async webhooks and reconciliation
+│   ├── web/             # Next.js 15 full-stack app: pages AND the /v1 REST API
+│   │   ├── src/app/     # Homeowner quote, installer pipeline, lender dashboard, admin console
+│   │   ├── src/app/v1/  # REST API route handlers (auth, quotes, prequal, e-sign, milestones, admin)
+│   │   ├── src/server/  # Services, Mongoose models, PII vault, config, demo seed
+│   │   ├── src/components/ # Portal shell (responsive nav + mobile tab bar)
+│   │   └── vercel.json  # Vercel install/build commands (Root Directory: greenquote/apps/web)
+│   └── worker/          # Background worker (Agenda) for async jobs — not required for deployment
 ├── packages/
 │   ├── shared/          # Financial calculator, APR amortization, Zod schemas, types
 │   └── ui/              # Shared design tokens and Tailwind component styling
@@ -109,7 +108,7 @@ greenquote/
 ## 5. Getting Started
 
 ### Prerequisites
-- **Node.js**: v20.0.0 or higher
+- **Node.js**: v20.9 or higher (v22 recommended)
 - **npm**: v10.0.0 or higher
 - **MongoDB**: v7.0 or higher (Local or MongoDB Atlas)
 
@@ -121,21 +120,17 @@ git clone https://github.com/MohitMulik/GreenQuote.git
 cd GreenQuote/greenquote
 
 # 2. Install dependencies across all monorepo workspaces
-npm install
+npm ci
 
-# 3. Build shared packages
-npm run build --workspace=@greenquote/shared
+# 3. Configure environment variables (MongoDB URI + secrets)
+cp apps/web/.env.example apps/web/.env.local
 
-# 4. Configure environment variables
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env
+# 4. Start the app (pages + /v1 API) on http://localhost:3000
+#    An empty database is seeded with demo data on the first request (DEMO_MODE=true).
+npm run dev
 
-# 5. Seed sample demonstration data
-npm run seed --workspace=@greenquote/api
-
-# 6. Start development servers
-npm run dev:api    # Starts REST API on http://localhost:4000
-npm run dev:web    # Starts Next.js frontend on http://localhost:3000
+# Optional: reset the demo data at any time
+npm run seed
 ```
 
 ---
@@ -148,12 +143,39 @@ The codebase includes comprehensive unit and integration test suites:
 # Type check all workspaces
 npm run typecheck
 
-# Run test suites (financial engine, APR solver, parity validation)
+# Lint
+npm run lint
+
+# Unit tests (financial engine, APR solver, parity validation)
 npm run test
 
-# Run Next.js production build
-npm run build --workspace=@greenquote/web
+# Production build (needs no secrets)
+npm run build
+
+# API smoke test against any running instance (local, Vercel or Render)
+npm run test:smoke -- http://localhost:3000
 ```
+
+### Demo accounts
+
+Password for all: `Password123!`
+
+| Role | Email |
+|---|---|
+| Installer owner | `sanjay@apexhvac.com` |
+| Sales advisor | `rahul@apexhvac.com` |
+| Operations (proposer) | `ayesha@greenquote.io` |
+| Operations (approver, four-eyes) | `vikram@greenquote.io` |
+
+Homeowner journey: `/quote/demo-token` (in demo mode the OTP is shown on screen).
+
+---
+
+## Deployment (Vercel and Render)
+
+One Next.js app deploys unchanged to **Vercel** (Root Directory `greenquote/apps/web`) and **Render**
+(Blueprint `render.yaml`). It can also run as a Vercel UI that proxies `/v1` to a Render API (`BACKEND_URL`).
+See **[docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)** for the step-by-step setup, environment variables and troubleshooting.
 
 
 ---

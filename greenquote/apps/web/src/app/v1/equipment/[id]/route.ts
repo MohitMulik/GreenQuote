@@ -5,11 +5,11 @@ import { equipmentService } from "@/server/modules/equipment/equipment.service";
 
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await connectDatabase();
-    const { id } = params;
+    const { id } = await params;
     if (!id) {
       return errorResponse("BAD_REQUEST", "ID is required.", 400);
     }

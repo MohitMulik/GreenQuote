@@ -6,7 +6,8 @@ import { esignService } from "@/server/modules/esign/esign.service";
 
 export async function POST(req: NextRequest) {
   try {
-    const user = requireAuth(req);
+    // Only the OTP-verified homeowner can execute their own loan agreement.
+    const user = requireAuth(req, ["homeowner"]);
     await connectDatabase();
     const body = await req.json();
     const validated = ESignSubmitSchema.parse(body);

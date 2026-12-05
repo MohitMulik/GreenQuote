@@ -8,11 +8,11 @@ import { errorResponse } from "@/server/auth/session";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { token: string } }
+  { params }: { params: Promise<{ token: string }> }
 ) {
   try {
     await connectDb();
-    const { token } = params;
+    const { token } = await params;
 
     if (!token) {
       return NextResponse.json({ code: "BAD_REQUEST", message: "Token required." }, { status: 400 });

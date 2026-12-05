@@ -6,11 +6,11 @@ import { AppError } from "@/server/lib/errors";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { offerId: string } }
+  { params }: { params: Promise<{ offerId: string }> }
 ) {
   try {
     const user = requireAuth(req);
-    const { offerId } = params;
+    const { offerId } = await params;
     if (!offerId) {
       throw new AppError(400, "BAD_REQUEST", "offerId is required");
     }

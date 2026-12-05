@@ -6,6 +6,10 @@ function mongoReady(): boolean {
   return mongoose.connection.readyState === 1;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function filterCatalog(query: string, category?: string, limit: number = 10) {
   const q = query.trim().toLowerCase();
   return (FALLBACK_EQUIPMENT as any[]).filter((item: any) => {
@@ -31,7 +35,8 @@ export class EquipmentService {
     }
 
     if (query && query.trim().length > 0) {
-      const regex = new RegExp(query.trim(), "i");
+      // Escape user input: a raw RegExp would allow regex injection / ReDoS.
+      const regex = new RegExp(escapeRegExp(query.trim().slice(0, 64)), "i");
       filter["$or"] = [{ brand: regex }, { modelNumber: regex }];
     }
 
@@ -47,6 +52,9 @@ export class EquipmentService {
     if (!mongoReady()) {
       return (FALLBACK_EQUIPMENT as any[]).find((item: any) => item._id === id) ?? null;
     }
+    if (!mongoose.isValidObjectId(id)) {
+      return (FALLBACK_EQUIPMENT as any[]).find((item: any) => item._id === id) ?? null;
+    }
     return EquipmentModel.findById(id).lean();
   }
 
@@ -56,7 +64,7 @@ export class EquipmentService {
     certifiedRatings?: Record<string, unknown>;
   }> {
     const equipment = await EquipmentModel.findOne({
-      modelNumber: new RegExp(`^${modelNumber.trim()}$`, "i"),
+      modelNumber: new RegExp(`^${escapeRegExp(modelNumber.trim())}$`, "i"),
     });
 
     if (!equipment) {

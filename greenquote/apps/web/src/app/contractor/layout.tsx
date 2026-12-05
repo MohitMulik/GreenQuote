@@ -1,21 +1,40 @@
-import Link from "next/link";
+"use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { PortalShell, PublicHeader } from "@/components/portal-shell";
+
+/**
+ * - /contractor/login, /contractor/onboarding: public pages → minimal header.
+ * - /contractor/quote/new: the quote builder is a full-screen tool with its own header
+ *   (and a customer-facing presentation mode), so it renders without portal chrome.
+ * - everything else: signed-in installer portal shell.
+ */
 export default function ContractorLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
-          <Link href="/" className="text-sm font-bold text-slate-900">
-            GreenQuote
-          </Link>
-          <nav className="flex items-center gap-4 text-sm font-medium text-slate-600">
-            <Link href="/contractor/pipeline">Pipeline</Link>
-            <Link href="/contractor/quote/new">New Quote</Link>
-            <Link href="/contractor/login">Sign in</Link>
-          </nav>
-        </div>
-      </header>
-      {children}
-    </div>
-  );
+  const pathname = usePathname() ?? "";
+
+  if (pathname.startsWith("/contractor/quote/new")) {
+    return <>{children}</>;
+  }
+
+  if (pathname.startsWith("/contractor/login") || pathname.startsWith("/contractor/onboarding")) {
+    const onLogin = pathname.startsWith("/contractor/login");
+    return (
+      <div className="min-h-dvh bg-mist">
+        <PublicHeader
+          action={
+            <Link
+              href={onLogin ? "/contractor/onboarding" : "/contractor/login"}
+              className="inline-flex h-10 items-center rounded-xl px-3 text-sm font-semibold text-leaf hover:bg-leaf-light"
+            >
+              {onLogin ? "Register as installer" : "Sign in"}
+            </Link>
+          }
+        />
+        {children}
+      </div>
+    );
+  }
+
+  return <PortalShell portal="installer">{children}</PortalShell>;
 }

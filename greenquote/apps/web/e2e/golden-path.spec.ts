@@ -28,15 +28,15 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     });
 
     await page.goto("/contractor/login");
-    await expect(page.locator("h1")).toContainText("Contractor sign in");
+    await expect(page.locator("h1")).toContainText("Sign in");
 
-    await page.fill('input[type="email"]', "advisor@sunvolt.in");
-    await page.fill('input[type="password"]', "SecurePassword123!");
-    await page.click('button[type="submit"]');
+    await page.getByLabel("Email").fill("advisor@sunvolt.in");
+    await page.getByLabel("Password", { exact: true }).fill("SecurePassword123!");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page).toHaveURL(/.*\/contractor\/pipeline/);
-    await expect(page.getByText("GreenQuote Contractor Hub")).toBeVisible();
-    await expect(page.getByText("Create New Quote")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Create new quote/i })).toBeVisible();
   });
 
   test("2. Quote Builder: PM Surya Ghar Subsidy Calculations & Quote Persistence", async ({ page }) => {
@@ -83,7 +83,7 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     });
 
     await page.goto("/contractor/quote/new");
-    await expect(page.locator("h1")).toContainText("Quote Builder");
+    await expect(page.locator("h1")).toContainText("Quote builder");
 
     // Verify 3-tier Good / Better / Best headings exist
     await expect(page.getByText("GOOD TIER")).toBeVisible();
@@ -101,9 +101,9 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     await sendButton.click();
 
     // Verify success banner and secure link token
-    await expect(page.getByText("Quote Persisted & Generated Successfully!")).toBeVisible();
+    await expect(page.getByText("Quote saved and ready to share")).toBeVisible();
     await expect(page.getByText("tok_golden_sunvolt_99")).toBeVisible();
-    await expect(page.getByText("SMS gateway integration required for cellular delivery")).toBeVisible();
+    await expect(page.getByText("SMS sending isn't set up yet")).toBeVisible();
 
     // Validate captured payload had PM Surya Ghar CFA correctly configured
     expect(quotePayloadCaptured).not.toBeNull();
@@ -174,8 +174,8 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     await page.goto("/quote/tok_golden_sunvolt_99");
 
     // Check PII masking banner is visible
-    await expect(page.getByText("Unauthenticated Preview Mode (Sensitive PII Masked)")).toBeVisible();
-    await expect(page.getByText("Homeowner identity masked")).toBeVisible();
+    await expect(page.getByText("Preview: personal details are hidden until you verify your phone")).toBeVisible();
+    await expect(page.getByText("Your name and address are hidden")).toBeVisible();
 
     // Trigger OTP modal
     const verifyButton = page.getByRole("button", { name: /Verify via OTP/i });
@@ -218,7 +218,7 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     await page.getByRole("button", { name: /Verify & Unlock/i }).click();
 
     // PII should now be unmasked
-    await expect(page.getByText("Verified Homeowner Session Active")).toBeVisible();
+    await expect(page.getByText("Phone verified: showing your full quote")).toBeVisible();
   });
 
   test("4. Complete Golden Path: Quote -> Prequal -> Offer Selection -> E-Sign", async ({ page }) => {
@@ -405,10 +405,10 @@ test.describe("GreenQuote Golden Path — India Clean Energy Financing Journey",
     });
 
     await page.goto("/contractor/milestones/ln_golden_123");
-    await expect(page.locator("h1")).toContainText("Milestone & Payout Tracker");
+    await expect(page.locator("h1")).toContainText("Milestone & payout tracker");
 
     // Check Model Number input exists
-    const modelInput = page.locator('input[placeholder="e.g. MSZ-FS12NA"]');
+    const modelInput = page.getByLabel("Installed model number");
     await expect(modelInput).toBeVisible();
     await modelInput.fill("TPS-3KW-BIFACIAL");
 

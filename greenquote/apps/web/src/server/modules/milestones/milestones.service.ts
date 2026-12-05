@@ -1,12 +1,31 @@
-import mongoose from "mongoose";
 import { MilestoneModel, IMilestoneDocument } from "./milestone.model";
 import { QuoteModel } from "../quotes/quote.model";
 import { AuditEventModel } from "../admin/audit.model";
 import { isRescissionPeriodActive } from "./rescission";
 import { AppError } from "../../lib/errors";
+import { OfferModel } from "../offers/offer.model";
+import { PrequalificationModel } from "../prequal/prequal.model";
 
-function mongoReady(): boolean {
-  return mongoose.connection.readyState === 1;
+export interface MilestoneActor {
+  userId: string;
+  role: string;
+  quoteId?: string;
+}
+
+/**
+ * Homeowners may only act on the loan created from their own quote
+ * (milestone.loanId → offer → prequalification → quote). Operations staff may act on any loan.
+ */
+async function assertHomeownerOwnsMilestone(milestone: IMilestoneDocument, actor: MilestoneActor): Promise<void> {
+  if (actor.role === "operations") return;
+  if (actor.role === "homeowner" && actor.quoteId) {
+    const offer = await OfferModel.findById(milestone.loanId).select("prequalificationId").lean<{ prequalificationId?: string }>();
+    const prequal = offer?.prequalificationId
+      ? await PrequalificationModel.findById(offer.prequalificationId).select("quoteId").lean<{ quoteId?: string }>()
+      : null;
+    if (prequal?.quoteId === actor.quoteId) return;
+  }
+  throw new AppError(403, "FORBIDDEN", "You are not authorized to act on this loan.");
 }
 
 export class MilestonesService {
@@ -22,7 +41,7 @@ export class MilestonesService {
     });
 
     if (!milestone) {
-      throw new Error("Milestone not found.");
+      throw new AppError(404, "MILESTONE_NOT_FOUND", "Milestone not found.");
     }
 
     // AI-04 / Equipment verification check
@@ -59,25 +78,18 @@ export class MilestonesService {
 
   async confirmHomeownerCompletion(data: {
     milestoneId: string;
-    homeownerId: string;
+    actor: MilestoneActor;
     ipAddress?: string;
   }): Promise<IMilestoneDocument> {
     const milestone = await MilestoneModel.findById(data.milestoneId);
     if (!milestone) {
-      throw new Error("Milestone not found.");
+      throw new AppError(404, "MILESTONE_NOT_FOUND", "Milestone not found.");
     }
 
-    if (
-      milestone.homeownerId &&
-      milestone.homeownerId !== data.homeownerId &&
-      data.homeownerId !== "operations" &&
-      !data.homeownerId.startsWith("ops_")
-    ) {
-      throw new AppError(403, "FORBIDDEN", "You are not authorized to confirm this milestone.");
-    }
+    await assertHomeownerOwnsMilestone(milestone, data.actor);
 
     if (milestone.status !== "submitted") {
-      throw new Error("Milestone is not ready for homeowner confirmation.");
+      throw new AppError(409, "MILESTONE_NOT_READY", "Milestone is not ready for homeowner confirmation.");
     }
 
     milestone.homeownerConfirmedAt = new Date();
@@ -126,27 +138,22 @@ export class MilestonesService {
    */
   async exerciseRescission(data: {
     milestoneId: string;
-    homeownerId: string;
+    actor: MilestoneActor;
     reason: string;
     ipAddress?: string;
   }): Promise<IMilestoneDocument> {
     const milestone = await MilestoneModel.findById(data.milestoneId);
     if (!milestone) {
-      throw new Error("Milestone not found.");
+      throw new AppError(404, "MILESTONE_NOT_FOUND", "Milestone not found.");
     }
 
-    if (
-      milestone.homeownerId &&
-      milestone.homeownerId !== data.homeownerId &&
-      data.homeownerId !== "operations" &&
-      !data.homeownerId.startsWith("ops_")
-    ) {
-      throw new AppError(403, "FORBIDDEN", "You are not authorized to rescind this loan.");
-    }
+    await assertHomeownerOwnsMilestone(milestone, data.actor);
 
     if (!isRescissionPeriodActive(milestone.rescissionPeriodEndsAt)) {
-      throw new Error(
-        "Statutory right of rescission window has expired. Rescissions must be requested within 3 business days of signing (Reg Z §1026.23)."
+      throw new AppError(
+        409,
+        "RESCISSION_WINDOW_EXPIRED",
+        "The cooling-off window has expired. Cancellation must be requested within 3 business days of signing the loan agreement."
       );
     }
 
@@ -158,7 +165,7 @@ export class MilestonesService {
     await milestone.save();
 
     await AuditEventModel.create({
-      actor: { userId: data.homeownerId, role: "homeowner", ipAddress: data.ipAddress },
+      actor: { userId: data.actor.userId, role: data.actor.role, ipAddress: data.ipAddress },
       action: "HOMEOWNER_RESCISSION_EXERCISED",
       entityType: "milestone",
       entityId: milestone._id.toString(),
@@ -171,24 +178,10 @@ export class MilestonesService {
     return milestone;
   }
 
-  async getMilestonesByLoan(loanId: string) {
-    if (!mongoReady()) {
-      return [
-        {
-          _id: "mls_mock_1",
-          loanId,
-          contractorId: "cnt_mock",
-          homeownerId: "+16175550188",
-          type: "final_completion",
-          amountMinor: 1386000,
-          status: "pending",
-          evidenceUrls: [],
-          equipmentVerified: false,
-          rescissionStatus: "active",
-        },
-      ];
-    }
-    return MilestoneModel.find({ loanId }).lean();
+  async getMilestonesByLoan(loanId: string, contractorId?: string) {
+    const filter: Record<string, string> = { loanId };
+    if (contractorId) filter["contractorId"] = contractorId; // tenant isolation
+    return MilestoneModel.find(filter).lean();
   }
 }
 

@@ -1,29 +1,48 @@
 # ==============================================================================
-# Render.com Blueprint — GreenQuote Standalone Next.js Deployment
+# Render Blueprint — GreenQuote (Next.js 15 full-stack: pages + /v1 API)
 # ==============================================================================
 # Docs: https://render.com/docs/blueprint-spec
+#
+# This deploys the SAME app that runs on Vercel. Use it either as:
+#   - a standalone full-stack deployment, or
+#   - the API backend for a Vercel frontend (set BACKEND_URL on Vercel to this
+#     service's https://<name>.onrender.com URL — see docs/DEPLOYMENT_GUIDE.md).
+#
+# Notes
+#   * `npm ci --include=dev` is required: NODE_ENV=production below would otherwise
+#     make npm skip devDependencies (TypeScript, Tailwind, PostCSS) and `next build` fails.
+#   * `next start` binds to $PORT, which Render injects automatically (default 10000).
+#   * /health answers instantly without touching MongoDB, so a slow Atlas cold start
+#     never fails Render's health check. Use /health?deep=1 to debug the DB connection.
+# ==============================================================================
 
 services:
   - type: web
     name: greenquote
     runtime: node
     plan: free
-    region: oregon # or ohio, frankfurt, singapore
+    region: singapore # closest Render region to India; change if needed
     rootDir: greenquote
-    buildCommand: npm install && npm run build --workspace=@greenquote/shared && npm run build --workspace=@greenquote/web
-    startCommand: npm run start --workspace=@greenquote/web
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start
     healthCheckPath: /health
     autoDeploy: true
     envVars:
+      - key: NODE_VERSION
+        value: 22
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 3000
+      - key: NEXT_TELEMETRY_DISABLED
+        value: 1
       - key: MONGODB_URI
-        sync: false # Paste your MongoDB Atlas connection string here
+        sync: false # paste your MongoDB Atlas connection string when prompted
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
       - key: PII_ENCRYPTION_KEY
-        generateValue: true # 32-byte secret for AES-256 PII Vault
+        generateValue: true
+      - key: DEMO_MODE
+        value: "true" # shows demo OTP codes & auto-seeds an empty DB; set "false" once SMS is integrated
+      - key: ADMIN_SEED_SECRET
+        sync: false # optional: enables POST /v1/system/seed with header x-admin-seed-key

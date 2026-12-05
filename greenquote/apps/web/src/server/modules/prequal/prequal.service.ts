@@ -1,4 +1,3 @@
-import mongoose from "mongoose";
 import { PrequalificationModel } from "./prequal.model";
 import { OfferModel, IOfferDocument } from "../offers/offer.model";
 import { QuoteModel } from "../quotes/quote.model";
@@ -7,10 +6,7 @@ import { calculateEmi, calculateApr } from "@greenquote/shared";
 import { QuoteTier } from "@greenquote/shared";
 import { encryptPii } from "../../security/pii-vault";
 import { randomId } from "../../lib/ids";
-
-function mongoReady(): boolean {
-  return mongoose.connection.readyState === 1;
-}
+import { AppError } from "../../lib/errors";
 
 export interface PrequalInput {
   quoteId: string;
@@ -35,44 +31,6 @@ export interface PrequalInput {
 
 export class PrequalService {
   async submitPrequalification(input: PrequalInput) {
-    if (!mongoReady()) {
-      const amountFinanced = 1340000;
-      return {
-        prequalification: {
-          _id: "preq_mock_journey",
-          quoteId: input.quoteId,
-          selectedTier: input.selectedTier,
-          status: "offers_available",
-        },
-        offers: [
-          {
-            id: "ofr_mock_1",
-            lenderId: "lnd_vermont_cu",
-            lenderName: "Vermont Clean Energy CU",
-            aprPct: 5.75,
-            termMonths: 60,
-            monthlyPaymentMinor: 25770,
-            amountFinancedMinor: amountFinanced,
-            totalCostOfCreditMinor: 1546200,
-            contractorBuyDownMinor: 0,
-            expiresAt: new Date(Date.now() + 86400000).toISOString(),
-          },
-          {
-            id: "ofr_mock_2",
-            lenderId: "lnd_greenpenny",
-            lenderName: "Greenpenny Clean Energy Bank",
-            aprPct: 6.99,
-            termMonths: 60,
-            monthlyPaymentMinor: 26560,
-            amountFinancedMinor: amountFinanced,
-            totalCostOfCreditMinor: 1593600,
-            contractorBuyDownMinor: 0,
-            expiresAt: new Date(Date.now() + 86400000).toISOString(),
-          },
-        ],
-      };
-    }
-
     // 1. Idempotency check (PRD Section 13.2)
     const existing = await PrequalificationModel.findOne({ idempotencyKey: input.idempotencyKey });
     if (existing) {
@@ -82,17 +40,17 @@ export class PrequalService {
 
     const quote = await QuoteModel.findById(input.quoteId);
     if (!quote) {
-      throw new Error("Quote not found.");
+      throw new AppError(404, "QUOTE_NOT_FOUND", "Quote not found.");
     }
 
     const selectedOption = quote.options.find((o: any) => o.tier === input.selectedTier);
     if (!selectedOption) {
-      throw new Error("Selected tier not found in quote.");
+      throw new AppError(400, "TIER_NOT_AVAILABLE", "The selected system option is not part of this quote.");
     }
 
     const amountRequestedMinor = selectedOption.priceMinor - input.downPaymentMinor;
     if (amountRequestedMinor <= 0) {
-      throw new Error("Amount requested must be greater than zero.");
+      throw new AppError(400, "INVALID_AMOUNT", "Down payment must be less than the system price.");
     }
 
     const dateOfBirthEncrypted = encryptPii(input.applicant.dateOfBirth);

@@ -32,13 +32,14 @@ export class OtpService {
 
     logger.info({ channel, quoteId: quote._id.toString() }, "homeowner OTP issued");
 
-    const isDevOrTest = !config.isProduction && config.nodeEnv !== "production";
+    // No SMS/e-mail provider is integrated yet: expose the code in demo mode or outside production.
+    const exposeCode = config.demoMode || !config.isProduction;
 
     return {
       delivered: true,
       channel,
       expiresInSeconds: 600,
-      ...(isDevOrTest ? { testOtp: code } : {}),
+      ...(exposeCode ? { testOtp: code, demoMode: true } : {}),
     };
   }
 

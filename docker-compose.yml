@@ -1,10 +1,12 @@
-version: "3.8"
+# Local production-like stack: MongoDB + GreenQuote (Next.js full-stack).
+#   docker compose up -d --build   →  http://localhost:3000
+# The secrets below are for LOCAL USE ONLY. Never reuse them on Vercel or Render.
 
 services:
   mongodb:
     image: mongo:7.0
     container_name: greenquote-mongo
-    restart: always
+    restart: unless-stopped
     ports:
       - "27017:27017"
     environment:
@@ -12,52 +14,30 @@ services:
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - greenquote-network
 
   web:
     build:
       context: ./greenquote
       dockerfile: apps/web/Dockerfile
     container_name: greenquote-web
-    restart: always
+    restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
       PORT: 3000
       NODE_ENV: production
       MONGODB_URI: mongodb://mongodb:27017/greenquote
-      JWT_SECRET: production_jwt_secret_must_be_minimum_32_characters_long
-      JWT_REFRESH_SECRET: production_refresh_secret_must_be_minimum_32_chars
+      JWT_SECRET: local_docker_jwt_secret_minimum_32_characters_long
+      JWT_REFRESH_SECRET: local_docker_refresh_secret_minimum_32_characters
       PII_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      DEMO_MODE: "true"
     depends_on:
       mongodb:
         condition: service_healthy
-    networks:
-      - greenquote-network
 
 volumes:
   mongo_data:
-
-networks:
-  greenquote-network:
-    driver: bridge
-      - "3000:3000"
-    environment:
-      NODE_ENV: production
-      NEXT_PUBLIC_API_URL: http://localhost:4000
-    depends_on:
-      - api
-    networks:
-      - greenquote-network
-
-volumes:
-  mongo_data:
-
-networks:
-  greenquote-network:
-    driver: bridge

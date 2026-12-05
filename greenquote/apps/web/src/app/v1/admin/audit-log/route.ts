@@ -10,7 +10,8 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const entityId = url.searchParams.get("entityId") || undefined;
     const action = url.searchParams.get("action") || undefined;
-    const limit = parseInt(url.searchParams.get("limit") || "50", 10);
+    const parsedLimit = parseInt(url.searchParams.get("limit") || "50", 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 200) : 50;
 
     const filter: Record<string, unknown> = {};
     if (entityId) filter["entityId"] = entityId;

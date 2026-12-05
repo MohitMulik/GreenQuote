@@ -8,7 +8,7 @@ info:
     5% rate buy-down ceiling (FR-603), statutory 3-day right of rescission (CMP-07),
     TILA Reg Z §1026.18 disclosures, and dual-control 4-eyes authorization (FR-1002).
 servers:
-  - url: http://localhost:4000/v1
+  - url: http://localhost:3000/v1
     description: Local API Development Server
   - url: https://api.greenquote.dev/v1
     description: Production Sandbox Server

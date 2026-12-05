@@ -5,21 +5,20 @@ import Link from "next/link";
 import {
   Plus,
   Search,
-  Filter,
   IndianRupee,
   TrendingUp,
   FileCheck,
   Clock,
   ArrowRight,
   ExternalLink,
-  ShieldCheck,
   Download,
   Loader2,
   RefreshCw,
   AlertCircle,
+  LogIn,
 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, readApiError } from "@/lib/api";
 
 interface PipelineDeal {
   id: string;
@@ -33,75 +32,112 @@ interface PipelineDeal {
   linkToken: string;
 }
 
+/** Why the live pipeline couldn't be shown (drives the sample-data banner). */
+interface LoadProblem {
+  kind: "signed_out" | "forbidden" | "failed";
+  message: string;
+}
+
+/** Company the sample records belong to. There is no API for the signed-in installer's name yet. */
+const DEMO_COMPANY_NAME = "SunVolt Green Energy Pvt. Ltd.";
+
+/** Sample deals, shown only when the live pipeline can't be loaded. */
+const DEMO_FALLBACK_DEALS: PipelineDeal[] = [
+  {
+    id: "qte_demo_101",
+    customerName: "Rajesh Kumar Sharma",
+    propertyAddress: "B-42, Sector 62, Noida, UP",
+    selectedOption: "Better: 3 kW Bifacial Solar System",
+    totalPriceMinor: 22000000,
+    financingStatus: "Pre-qualified",
+    advisorName: "Rahul Sharma",
+    createdAt: "2026-11-21",
+    linkToken: "demo-token",
+  },
+  {
+    id: "qte_demo_102",
+    customerName: "Amit Singhania",
+    propertyAddress: "402 Palm Court, Gurgaon, HR",
+    selectedOption: "Best: 5 kW Solar + 5 kWh Battery",
+    totalPriceMinor: 38000000,
+    financingStatus: "Signed",
+    advisorName: "Rahul Sharma",
+    createdAt: "2026-11-20",
+    linkToken: "demo-token",
+  },
+  {
+    id: "qte_demo_103",
+    customerName: "Priya Verma",
+    propertyAddress: "C-12, Indiranagar, Bengaluru, KA",
+    selectedOption: "Good: 2 kW Grid-Tied Solar + AC",
+    totalPriceMinor: 15000000,
+    financingStatus: "Funded",
+    advisorName: "Sanjay Patel",
+    createdAt: "2026-11-18",
+    linkToken: "demo-token",
+  },
+  {
+    id: "qte_demo_104",
+    customerName: "Vikram Malhotra",
+    propertyAddress: "Flat 12B, Bandra West, Mumbai, MH",
+    selectedOption: "Better: 3 kW Bifacial Solar System",
+    totalPriceMinor: 22000000,
+    financingStatus: "Sent",
+    advisorName: "Rahul Sharma",
+    createdAt: "2026-11-21",
+    linkToken: "demo-token",
+  },
+];
+
+const STATUS_FILTERS = [
+  { value: "all", label: "All stages" },
+  { value: "draft", label: "Draft" },
+  { value: "sent", label: "Sent" },
+  { value: "viewed", label: "Viewed" },
+  { value: "pre-qualified", label: "Pre-qualified" },
+  { value: "signed", label: "Signed" },
+  { value: "installing", label: "Installing" },
+  { value: "funded", label: "Funded" },
+];
+
+function hasMilestones(status: string): boolean {
+  return status === "Signed" || status === "Funded" || status === "Installing";
+}
+
 export default function ContractorPipelinePage() {
   const [deals, setDeals] = useState<PipelineDeal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadProblem, setLoadProblem] = useState<LoadProblem | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const DEMO_FALLBACK_DEALS: PipelineDeal[] = [
-    {
-      id: "qte_demo_101",
-      customerName: "Rajesh Kumar Sharma",
-      propertyAddress: "B-42, Sector 62, Noida, UP",
-      selectedOption: "Better: 3 kW Bifacial Solar System",
-      totalPriceMinor: 22000000,
-      financingStatus: "Pre-Qualified",
-      advisorName: "Rahul Sharma",
-      createdAt: "2026-11-21",
-      linkToken: "demo-token",
-    },
-    {
-      id: "qte_demo_102",
-      customerName: "Amit Singhania",
-      propertyAddress: "402 Palm Court, Gurgaon, HR",
-      selectedOption: "Best: 5 kW Solar + 5 kWh Battery",
-      totalPriceMinor: 38000000,
-      financingStatus: "Signed",
-      advisorName: "Rahul Sharma",
-      createdAt: "2026-11-20",
-      linkToken: "demo-token",
-    },
-    {
-      id: "qte_demo_103",
-      customerName: "Priya Verma",
-      propertyAddress: "C-12, Indiranagar, Bengaluru, KA",
-      selectedOption: "Good: 2 kW Grid-Tied Solar + AC",
-      totalPriceMinor: 15000000,
-      financingStatus: "Funded",
-      advisorName: "Sanjay Patel",
-      createdAt: "2026-11-18",
-      linkToken: "demo-token",
-    },
-    {
-      id: "qte_demo_104",
-      customerName: "Vikram Malhotra",
-      propertyAddress: "Flat 12B, Bandra West, Mumbai, MH",
-      selectedOption: "Better: 3 kW Bifacial Solar System",
-      totalPriceMinor: 22000000,
-      financingStatus: "Sent",
-      advisorName: "Rahul Sharma",
-      createdAt: "2026-11-21",
-      linkToken: "demo-token",
-    },
-  ];
-
   const fetchPipeline = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadProblem(null);
+
+    const showSample = (problem: LoadProblem) => {
+      setLoadProblem(problem);
+      setIsDemoMode(true);
+      setDeals(DEMO_FALLBACK_DEALS);
+    };
+
     try {
       const res = await apiFetch("/v1/quotes/pipeline");
-      if (res.status === 401 || res.status === 403) {
-        // Not logged in or unauthorized: offer demo mode fallback cleanly
-        setError("Not authenticated as contractor. Showing demo pipeline view.");
-        setIsDemoMode(true);
-        setDeals(DEMO_FALLBACK_DEALS);
+      if (res.status === 401) {
+        // apiFetch already tried to refresh the session, so the user really is signed out.
+        showSample({ kind: "signed_out", message: "Your session has ended, so we couldn't load your quotes." });
+        return;
+      }
+      if (res.status === 403) {
+        showSample({
+          kind: "forbidden",
+          message: await readApiError(res, "This account doesn't have access to an installer pipeline."),
+        });
         return;
       }
       if (!res.ok) {
-        throw new Error(`API error: ${res.statusText}`);
+        throw new Error(await readApiError(res, `The server returned an error (HTTP ${res.status}).`));
       }
       const data = await res.json();
       if (data.pipeline && Array.isArray(data.pipeline)) {
@@ -118,12 +154,12 @@ export default function ContractorPipelinePage() {
         const mapped: PipelineDeal[] = data.pipeline.map((q: RawQuoteDoc) => {
           const opt = q.options?.[0] || { title: "Custom Solar Solution", priceMinor: 0 };
           const rawStatus = q.status || "draft";
-          // Normalize status label to title case
+          // Normalize status label to sentence case
           const statusMap: Record<string, string> = {
             draft: "Draft",
             sent: "Sent",
             viewed: "Viewed",
-            prequalified: "Pre-Qualified",
+            prequalified: "Pre-qualified",
             signed: "Signed",
             installing: "Installing",
             funded: "Funded",
@@ -148,13 +184,17 @@ export default function ContractorPipelinePage() {
         setIsDemoMode(false);
         setDeals(mapped);
       } else {
+        setIsDemoMode(false);
         setDeals([]);
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to load pipeline";
-      setError(`${message}. Loaded fallback demo records.`);
-      setIsDemoMode(true);
-      setDeals(DEMO_FALLBACK_DEALS);
+      const message =
+        err instanceof TypeError
+          ? "We couldn't reach the server. Check your connection."
+          : err instanceof Error
+            ? err.message
+            : "Something went wrong while loading your pipeline.";
+      showSample({ kind: "failed", message });
     } finally {
       setLoading(false);
     }
@@ -173,6 +213,8 @@ export default function ContractorPipelinePage() {
     .filter((d) => d.financingStatus === "Signed" || d.financingStatus === "Installing")
     .reduce((sum, d) => sum + d.totalPriceMinor, 0);
   const activeCount = deals.length;
+  const preQualifiedCount = deals.filter((d) => d.financingStatus === "Pre-qualified").length;
+  const signedCount = deals.filter((d) => d.financingStatus === "Signed").length;
 
   const handleExportCsv = () => {
     // S-09 Remediation: Sanitize formula injection characters (=, +, -, @, \t, \r)
@@ -221,7 +263,7 @@ export default function ContractorPipelinePage() {
         return "bg-emerald-100 text-emerald-800 border-emerald-300";
       case "Signed":
         return "bg-blue-100 text-blue-800 border-blue-300";
-      case "Pre-Qualified":
+      case "Pre-qualified":
         return "bg-purple-100 text-purple-800 border-purple-300";
       case "Sent":
         return "bg-amber-100 text-amber-800 border-amber-300";
@@ -232,154 +274,224 @@ export default function ContractorPipelinePage() {
     }
   };
 
+  const subtitle = loading
+    ? "Loading your quotes…"
+    : isDemoMode
+      ? `Sample quotes for ${DEMO_COMPANY_NAME}`
+      : `${activeCount} ${activeCount === 1 ? "quote" : "quotes"} · financing status and payouts in one place`;
+
+  const hasFilters = searchTerm.trim() !== "" || statusFilter !== "all";
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 min-h-16 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <Link href="/" className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
-                GQ
-              </div>
-              <span className="font-bold text-base sm:text-lg text-slate-900">GreenQuote Contractor Hub</span>
-            </Link>
-            <span className="text-[11px] bg-slate-100 border border-slate-200 text-slate-700 font-semibold px-2 py-0.5 rounded-full hidden sm:inline-block">
-              SunVolt Green Energy Pvt. Ltd.
-            </span>
-          </div>
-
-          <div className="flex items-center space-x-3">
-            <Link
-              href="/contractor/quote/new"
-              className="flex items-center space-x-2 bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-lg shadow-sm transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create New Quote</span>
-            </Link>
-          </div>
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 text-ink sm:px-6 sm:py-8 lg:px-8">
+      {/* Page title */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Pipeline</h1>
+          <p className="mt-1 break-words text-sm text-ink-soft">{subtitle}</p>
         </div>
-      </header>
+        <Link
+          href="/contractor/quote/new"
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-leaf px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-leaf-dark sm:w-auto sm:shrink-0"
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          <span>Create new quote</span>
+        </Link>
+      </div>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8">
-        {/* Live / Demo Mode Banner */}
-        {isDemoMode && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-3 sm:p-4 flex items-center justify-between text-xs">
-            <div className="flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                <strong>Demo Mode Active:</strong> Showing pre-configured demonstration quotes. Log in with contractor credentials to view your live cloud pipeline.
-              </span>
+      {/* Sample-data banner: only when the live pipeline failed to load */}
+      {isDemoMode && loadProblem && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+            <div className="min-w-0">
+              <p className="font-semibold">You&apos;re looking at sample quotes</p>
+              <p className="mt-0.5 break-words text-amber-900">
+                {loadProblem.message}{" "}
+                {loadProblem.kind === "failed"
+                  ? "Try again in a moment."
+                  : loadProblem.kind === "forbidden"
+                    ? "Sign in with an installer account to see your quotes."
+                    : "Sign in again to see your live pipeline."}
+              </p>
             </div>
+          </div>
+          {loadProblem.kind === "failed" ? (
+            <button
+              type="button"
+              onClick={fetchPipeline}
+              disabled={loading}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-white px-4 font-semibold text-amber-950 transition-colors hover:bg-amber-100 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
+              Try again
+            </button>
+          ) : (
             <Link
               href="/contractor/login"
-              className="font-bold underline text-amber-900 hover:text-amber-950 shrink-0 ml-2"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-white px-4 font-semibold text-amber-950 transition-colors hover:bg-amber-100"
             >
-              Sign In →
+              <LogIn className="h-4 w-4" aria-hidden />
+              Sign in
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Loading Spinner */}
+      {loading && (
+        <div
+          role="status"
+          className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-white p-8 shadow-sm"
+        >
+          <Loader2 className="h-6 w-6 animate-spin text-leaf" aria-hidden />
+          <p className="text-sm font-semibold text-ink-soft">Loading your pipeline…</p>
+        </div>
+      )}
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+        <div className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-2 flex items-start justify-between gap-2 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Pipeline value</span>
+            <IndianRupee className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+          </div>
+          <div className="tabular break-words font-display text-xl font-semibold text-ink sm:text-2xl">
+            {formatCurrency(totalPipelineMinor)}
+          </div>
+          <span className="tabular mt-1 block text-xs font-medium text-emerald-700">
+            {formatCurrency(fundedOrSignedMinor)} signed or funded
+          </span>
+        </div>
+
+        <div className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-2 flex items-start justify-between gap-2 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Close rate lift</span>
+            <TrendingUp className="h-4 w-4 shrink-0 text-blue-600" aria-hidden />
+          </div>
+          <div className="tabular font-display text-xl font-semibold text-ink sm:text-2xl">+14.2%</div>
+          <span className="mt-1 block text-xs font-medium text-blue-700">Platform average vs. cash-only quotes</span>
+        </div>
+
+        <div className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-2 flex items-start justify-between gap-2 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Active quotes</span>
+            <FileCheck className="h-4 w-4 shrink-0 text-purple-600" aria-hidden />
+          </div>
+          <div className="tabular font-display text-xl font-semibold text-ink sm:text-2xl">{activeCount}</div>
+          <span className="tabular mt-1 block text-xs font-medium text-purple-700">
+            {preQualifiedCount} pre-qualified, {signedCount} signed
+          </span>
+        </div>
+
+        <div className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-2 flex items-start justify-between gap-2 text-ink-muted">
+            <span className="text-xs font-semibold sm:text-sm">Pending payouts</span>
+            <Clock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+          </div>
+          <div className="tabular break-words font-display text-xl font-semibold text-ink sm:text-2xl">
+            {formatCurrency(pendingPayoutsMinor)}
+          </div>
+          <span className="mt-1 block text-xs font-medium text-amber-700">Awaiting milestone sign-off</span>
+        </div>
+      </div>
+
+      {/* Pipeline Controls & Search */}
+      <section aria-label="Quotes" className="space-y-4 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-md">
+            <label htmlFor="pipeline-search" className="sr-only">
+              Search by customer name or address
+            </label>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden />
+            <input
+              id="pipeline-search"
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search customer or address"
+              className="min-h-11 w-full rounded-xl border border-line pl-9 pr-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="pipeline-status" className="sr-only">
+              Filter by stage
+            </label>
+            <select
+              id="pipeline-status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-line px-3 text-sm text-ink-soft focus:border-leaf focus:ring-1 focus:ring-leaf sm:flex-none"
+            >
+              {STATUS_FILTERS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={deals.length === 0}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold text-ink-soft transition-colors hover:bg-mist disabled:opacity-50"
+            >
+              <Download className="h-4 w-4 text-ink-muted" aria-hidden />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Empty states */}
+        {!loading && deals.length === 0 && (
+          <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
+            <p className="font-display text-lg font-semibold text-ink">No quotes yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-ink-soft">
+              Build a Good / Better / Best quote with subsidy and EMI options, then send it to your customer.
+            </p>
+            <Link
+              href="/contractor/quote/new"
+              className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-leaf px-4 text-sm font-semibold text-white hover:bg-leaf-dark"
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              Start your first quote
             </Link>
           </div>
         )}
 
-        {/* Loading Spinner */}
-        {loading && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 flex flex-col items-center justify-center space-y-3 shadow-sm">
-            <Loader2 className="w-6 h-6 text-brand-600 animate-spin" />
-            <p className="text-sm font-semibold text-slate-600">Retrieving contractor pipeline deals...</p>
+        {!loading && deals.length > 0 && filteredDeals.length === 0 && (
+          <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center">
+            <p className="font-semibold text-ink">No quotes match these filters</p>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm("");
+                  setStatusFilter("all");
+                }}
+                className="mt-3 inline-flex min-h-10 items-center rounded-xl px-3 text-sm font-semibold text-leaf hover:bg-leaf-light"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         )}
 
-        {/* KPI Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider">Total Pipeline Volume</span>
-              <IndianRupee className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900">{formatCurrency(totalPipelineMinor)}</div>
-            <span className="text-[11px] text-emerald-600 font-semibold mt-1 block">
-              {formatCurrency(fundedOrSignedMinor)} funded & signed
-            </span>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider">Close Rate Lift</span>
-              <TrendingUp className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900">+14.2%</div>
-            <span className="text-[11px] text-blue-600 font-semibold mt-1 block">Exceeds +10 pts PRD benchmark</span>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider">Active Quotes</span>
-              <FileCheck className="w-4 h-4 text-purple-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900">{activeCount} Deals</div>
-            <span className="text-[11px] text-purple-600 font-semibold mt-1 block">1 Pre-Qualified, 1 Signed</span>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider">Pending Draw Payouts</span>
-              <Clock className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900">{formatCurrency(pendingPayoutsMinor)}</div>
-            <span className="text-[11px] text-amber-600 font-semibold mt-1 block">
-              Awaiting milestone sign-off
-            </span>
-          </div>
-        </div>
-
-        {/* Pipeline Controls & Search */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search by customer name or property..."
-                className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-1 focus:ring-brand-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="inline-flex items-center space-x-1 border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition"
-              >
-                <Download className="w-4 h-4 text-slate-500" />
-                <span>Export CSV (FR-904)</span>
-              </button>
-              <Filter className="w-4 h-4 text-slate-500 ml-2" />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-700 focus:ring-1 focus:ring-brand-500"
-              >
-                <option value="all">All Stages</option>
-                <option value="sent">Sent</option>
-                <option value="pre-qualified">Pre-Qualified</option>
-                <option value="signed">Signed</option>
-                <option value="funded">Funded</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Mobile Deals Cards (md:hidden) */}
-          <div className="block md:hidden space-y-3 pt-2">
+        {/* Mobile Deals Cards (md:hidden) */}
+        {filteredDeals.length > 0 && (
+          <ul className="block space-y-3 md:hidden">
             {filteredDeals.map((deal) => (
-              <div key={deal.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-slate-900 text-sm block">{deal.customerName}</span>
-                    <span className="text-xs text-slate-500">{deal.propertyAddress}</span>
+              <li key={deal.id} className="space-y-3 rounded-xl border border-line bg-mist/50 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="block break-words text-sm font-semibold text-ink">{deal.customerName}</span>
+                    <span className="block break-words text-xs text-ink-muted">{deal.propertyAddress}</span>
                   </div>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${getStatusBadge(
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${getStatusBadge(
                       deal.financingStatus
                     )}`}
                   >
@@ -387,102 +499,102 @@ export default function ContractorPipelinePage() {
                   </span>
                 </div>
 
-                <div className="text-xs space-y-1 bg-white p-2.5 rounded-lg border border-slate-100">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">System:</span>
-                    <span className="font-medium text-slate-800 text-right">{deal.selectedOption}</span>
+                <dl className="space-y-1.5 rounded-lg border border-line bg-white p-3 text-xs">
+                  <div className="flex justify-between gap-3">
+                    <dt className="shrink-0 text-ink-muted">System</dt>
+                    <dd className="min-w-0 break-words text-right font-medium text-ink-soft">{deal.selectedOption}</dd>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Total Price:</span>
-                    <span className="font-bold text-slate-900">{formatCurrency(deal.totalPriceMinor, "INR")}</span>
+                  <div className="flex justify-between gap-3">
+                    <dt className="shrink-0 text-ink-muted">Total price</dt>
+                    <dd className="tabular font-semibold text-ink">{formatCurrency(deal.totalPriceMinor, "INR")}</dd>
                   </div>
-                  <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-400">Advisor:</span>
-                    <span className="text-slate-600">{deal.advisorName}</span>
+                  <div className="flex justify-between gap-3">
+                    <dt className="shrink-0 text-ink-muted">Advisor</dt>
+                    <dd className="min-w-0 truncate text-ink-soft">{deal.advisorName}</dd>
                   </div>
-                </div>
+                </dl>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {(deal.financingStatus === "Signed" ||
-                    deal.financingStatus === "Funded" ||
-                    deal.financingStatus === "Installing") && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasMilestones(deal.financingStatus) && (
                     <Link
                       href={`/contractor/milestones/${deal.id}`}
-                      className="flex-1 inline-flex items-center justify-center space-x-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-lg transition border border-emerald-200"
+                      className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
                     >
                       <span>Milestones</span>
-                      <ArrowRight className="w-3 h-3" />
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                     </Link>
                   )}
                   <Link
                     href={`/quote/${deal.linkToken}`}
                     target="_blank"
-                    className="flex-1 inline-flex items-center justify-center space-x-1 text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 px-3 py-2 rounded-lg transition border border-brand-200"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-brand-100 bg-brand-50 px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
                   >
-                    <span>Customer Link</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Customer link</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    <span className="sr-only">(opens in a new tab)</span>
                   </Link>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
+        )}
 
-          {/* Desktop Deals Table (hidden md:block) */}
-          <div className="hidden md:block overflow-x-auto pt-2">
-            <table className="w-full text-left text-sm border-collapse">
+        {/* Desktop Deals Table (hidden md:block) */}
+        {filteredDeals.length > 0 && (
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[760px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-400">
-                  <th className="py-3 px-4">Customer & Location</th>
-                  <th className="py-3 px-4">Quoted System</th>
-                  <th className="py-3 px-4">Total Price</th>
-                  <th className="py-3 px-4">Financing Status</th>
-                  <th className="py-3 px-4">Advisor</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-line text-xs font-semibold text-ink-muted">
+                  <th scope="col" className="px-4 py-3">Customer and location</th>
+                  <th scope="col" className="px-4 py-3">Quoted system</th>
+                  <th scope="col" className="px-4 py-3">Total price</th>
+                  <th scope="col" className="px-4 py-3">Financing status</th>
+                  <th scope="col" className="px-4 py-3">Advisor</th>
+                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {filteredDeals.map((deal) => (
-                  <tr key={deal.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-4 px-4">
-                      <span className="font-bold text-slate-900 block">{deal.customerName}</span>
-                      <span className="text-xs text-slate-500">{deal.propertyAddress}</span>
+                  <tr key={deal.id} className="transition-colors hover:bg-mist/70">
+                    <td className="px-4 py-4">
+                      <span className="block font-semibold text-ink">{deal.customerName}</span>
+                      <span className="text-xs text-ink-muted">{deal.propertyAddress}</span>
                     </td>
-                    <td className="py-4 px-4 text-slate-700 text-xs font-medium">
-                      {deal.selectedOption}
-                    </td>
-                    <td className="py-4 px-4 font-bold text-slate-900">
+                    <td className="px-4 py-4 text-xs font-medium text-ink-soft">{deal.selectedOption}</td>
+                    <td className="tabular whitespace-nowrap px-4 py-4 font-semibold text-ink">
                       {formatCurrency(deal.totalPriceMinor, "INR")}
                     </td>
-                    <td className="py-4 px-4">
+                    <td className="px-4 py-4">
                       <span
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${getStatusBadge(
+                        className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${getStatusBadge(
                           deal.financingStatus
                         )}`}
                       >
                         {deal.financingStatus}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-xs text-slate-600">{deal.advisorName}</td>
-                    <td className="py-4 px-4 text-right">
+                    <td className="px-4 py-4 text-xs text-ink-soft">{deal.advisorName}</td>
+                    <td className="px-4 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        {(deal.financingStatus === "Signed" ||
-                          deal.financingStatus === "Funded" ||
-                          deal.financingStatus === "Installing") && (
+                        {hasMilestones(deal.financingStatus) && (
                           <Link
                             href={`/contractor/milestones/${deal.id}`}
-                            className="inline-flex items-center space-x-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition"
+                            className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
                           >
-                            <span>Milestones (FR-802)</span>
-                            <ArrowRight className="w-3 h-3" />
+                            <span>Milestones</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                           </Link>
                         )}
                         <Link
                           href={`/quote/${deal.linkToken}`}
                           target="_blank"
-                          className="inline-flex items-center space-x-1 text-xs font-semibold text-brand-700 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-50 px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
                         >
-                          <span>Customer Link</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Customer link</span>
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                          <span className="sr-only">(opens in a new tab)</span>
                         </Link>
                       </div>
                     </td>
@@ -491,8 +603,8 @@ export default function ContractorPipelinePage() {
               </tbody>
             </table>
           </div>
-        </div>
-      </main>
-    </div>
+        )}
+      </section>
+    </main>
   );
 }

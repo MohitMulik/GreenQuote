@@ -1,5 +1,13 @@
 # GreenQuote — Security Checklist
 
+> **Note (Dec 2026 — Next.js migration):** the Express API (`apps/api`) was replaced by Next.js route handlers in
+> `greenquote/apps/web/src/app/v1` with services under `greenquote/apps/web/src/server`. File paths below that start with
+> `apps/api/src/modules` or `apps/api/src/security` now live in `apps/web/src/server/modules` and `apps/web/src/server/security`.
+> The Express-only middleware rows (helmet, rate limiting, request-ID, idempotency middleware) have **no equivalent yet**:
+> security headers are set in `next.config.mjs`, idempotency is enforced only on `POST /v1/prequalifications`, and there is
+> **no rate limiting** — add it at the edge (e.g. Vercel Firewall) before real users. See `docs/DEPLOYMENT_GUIDE.md`.
+
+
 > Derived from **PRD v1.1 §10.5 (Security Controls), §11.1 (Compliance Matrix), §11.2 (AI Safety Guardrails)**.
 > Every item must pass before GA launch. Assign an owner and target date for each.
 

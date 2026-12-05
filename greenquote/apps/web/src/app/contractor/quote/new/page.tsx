@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -11,19 +11,24 @@ import {
   ShieldAlert,
   Sparkles,
   Check,
+  Copy,
   FileDown,
   History,
-  Save,
   Cpu,
-  Layers,
   RotateCcw,
+  Loader2,
+  AlertTriangle,
+  ExternalLink,
+  LogIn,
+  RefreshCw,
+  X,
 } from "lucide-react";
 import {
   calculateFinancingBreakdown,
   calculateEmiSafe,
   formatCurrency,
 } from "@greenquote/shared";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, readApiError } from "@/lib/api";
 
 interface LineItem {
   id: string;
@@ -39,25 +44,54 @@ interface TierState {
   savingsEst: string;
 }
 
+type TierKey = "good" | "better" | "best";
+
+const TIER_LABELS: Record<TierKey, string> = { good: "Good", better: "Better", best: "Best" };
+
+const CATEGORY_LABELS: Record<LineItem["type"], string> = {
+  equipment: "Equipment",
+  labour: "Labour & install",
+  electrical: "Electrical",
+  permits: "Permits & fees",
+  other: "Other",
+};
+
+/** Two-letter state / UT codes stored with the quote (used for state subsidy lookups). */
+const INDIAN_STATES: Array<[string, string]> = [
+  ["AP", "Andhra Pradesh"], ["AS", "Assam"], ["BR", "Bihar"], ["CG", "Chhattisgarh"], ["DL", "Delhi"],
+  ["GA", "Goa"], ["GJ", "Gujarat"], ["HR", "Haryana"], ["HP", "Himachal Pradesh"], ["JH", "Jharkhand"],
+  ["JK", "Jammu and Kashmir"], ["KA", "Karnataka"], ["KL", "Kerala"], ["MP", "Madhya Pradesh"],
+  ["MH", "Maharashtra"], ["OD", "Odisha"], ["PB", "Punjab"], ["RJ", "Rajasthan"], ["TN", "Tamil Nadu"],
+  ["TS", "Telangana"], ["UK", "Uttarakhand"], ["UP", "Uttar Pradesh"], ["WB", "West Bengal"],
+  ["CH", "Chandigarh"], ["PY", "Puducherry"],
+];
+
 export default function QuoteBuilderPage() {
   const [currency, setCurrency] = useState<"INR">("INR");
   const [customerName, setCustomerName] = useState("Rajesh Kumar Sharma");
   const [customerPhone, setCustomerPhone] = useState("+91 98765 43210");
   const [customerEmail, setCustomerEmail] = useState("rajesh.sharma@example.in");
-  const [propertyAddress, setPropertyAddress] = useState("B-42, Sector 62, Noida, Uttar Pradesh 201309");
+  const [propertyAddress, setPropertyAddress] = useState("B-42, Sector 62");
+  const [siteCity, setSiteCity] = useState("Noida");
+  const [siteState, setSiteState] = useState("UP");
+  const [sitePin, setSitePin] = useState("201309");
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [quoteSent, setQuoteSent] = useState(false);
   const [createdQuoteId, setCreatedQuoteId] = useState<string | null>(null);
   const [createdQuoteToken, setCreatedQuoteToken] = useState<string>("demo-token");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  /** Quote could not be created. `signIn` when the server rejected the session. */
+  const [submitError, setSubmitError] = useState<{ message: string; signIn: boolean } | null>(null);
+  /** Quote was created but the send step failed (server message). */
+  const [sendError, setSendError] = useState<string | null>(null);
   const [smsNotice, setSmsNotice] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // Autosave and Version History State (Contractor Portal Improvements)
   const [lastAutosaved, setLastAutosaved] = useState("Just now");
   const [quoteVersion, setQuoteVersion] = useState("v1.2 (Active)");
   const [showVersionHistory, setShowVersionHistory] = useState(false);
-  const [showEquipmentSelector, setShowEquipmentSelector] = useState<"good" | "better" | "best" | null>(null);
+  const [showEquipmentSelector, setShowEquipmentSelector] = useState<TierKey | null>(null);
 
   // Certified Equipment Catalog (MNRE ALMM & BEE Star Directory)
   const certifiedEquipmentCatalog = [
@@ -100,7 +134,7 @@ export default function QuoteBuilderPage() {
   ];
 
   // 3-Option Tiers (Good / Better / Best) with verified Solar & Clean Energy specifications
-  const [tiers, setTiers] = useState<Record<"good" | "better" | "best", TierState>>({
+  const [tiers, setTiers] = useState<Record<TierKey, TierState>>({
     good: {
       title: "Good: 2 kW Grid-Tied Rooftop Solar + 5-Star Inverter AC",
       items: [
@@ -135,12 +169,31 @@ export default function QuoteBuilderPage() {
     },
   });
 
-  const calculateTotal = (tier: "good" | "better" | "best") => {
+  // Modals: Escape closes, and the page behind doesn't scroll while one is open.
+  const modalOpen = showVersionHistory || showEquipmentSelector !== null;
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowVersionHistory(false);
+        setShowEquipmentSelector(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [modalOpen]);
+
+  const calculateTotal = (tier: TierKey) => {
     return tiers[tier].items.reduce((sum, item) => sum + item.amount, 0);
   };
 
   // Centralized Financial Engine Integration (FR-402, FR-502)
-  const getEmi = (tierKey: "good" | "better" | "best") => {
+  const getEmi = (tierKey: TierKey) => {
     const tier = tiers[tierKey];
     const totalAmount = calculateTotal(tierKey);
     if (totalAmount <= 0) {
@@ -176,7 +229,7 @@ export default function QuoteBuilderPage() {
     };
   };
 
-  const addLineItem = (tier: "good" | "better" | "best") => {
+  const addLineItem = (tier: TierKey) => {
     const newItem: LineItem = {
       id: Date.now().toString(),
       type: "equipment",
@@ -192,7 +245,7 @@ export default function QuoteBuilderPage() {
     }));
   };
 
-  const removeLineItem = (tier: "good" | "better" | "best", itemId: string) => {
+  const removeLineItem = (tier: TierKey, itemId: string) => {
     setTiers((prev) => ({
       ...prev,
       [tier]: {
@@ -203,7 +256,7 @@ export default function QuoteBuilderPage() {
   };
 
   const updateLineItem = (
-    tier: "good" | "better" | "best",
+    tier: TierKey,
     itemId: string,
     field: "label" | "amount" | "type",
     value: string | number
@@ -227,15 +280,54 @@ export default function QuoteBuilderPage() {
     }));
   };
 
+  /** Step 2 of sending: POST /v1/quotes/:id/send. Surfaces the server message if it fails. */
+  const sendSavedQuote = async (quoteId: string) => {
+    const sendRes = await apiFetch(`/v1/quotes/${quoteId}/send`, {
+      method: "POST",
+    });
+
+    if (sendRes.ok) {
+      const sendData = await sendRes.json();
+      if (sendData.link) {
+        const extractedToken = sendData.link.replace("/quote/", "");
+        setCreatedQuoteToken(extractedToken);
+      }
+      setSendError(null);
+      setSmsNotice(
+        `Linked to ${customerPhone}. SMS sending isn't set up yet, so share the link with your customer yourself.`
+      );
+    } else {
+      setSmsNotice(null);
+      setSendError(await readApiError(sendRes, `The quote was saved but couldn't be sent (HTTP ${sendRes.status}).`));
+    }
+  };
+
+  const describeNetworkError = (err: unknown, fallback: string) =>
+    err instanceof TypeError
+      ? "We couldn't reach the server. Check your connection and try again."
+      : err instanceof Error
+        ? err.message
+        : fallback;
+
   const handleSendQuote = async () => {
     if (isSubmitting) return; // Prevent duplicate submission
+    if (!/^\d{6}$/.test(sitePin.trim())) {
+      setSubmitError({ message: "Enter the 6-digit PIN code of the installation site.", signIn: false });
+      return;
+    }
+    if (siteCity.trim().length < 2) {
+      setSubmitError({ message: "Enter the city of the installation site.", signIn: false });
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
+    setSendError(null);
     setSmsNotice(null);
+    setLinkCopied(false);
 
     try {
       // 1. Build options payload matching CreateQuoteSchema
-      const tiersKeys: Array<"good" | "better" | "best"> = ["good", "better", "best"];
+      const tiersKeys: TierKey[] = ["good", "better", "best"];
       const optionsPayload = tiersKeys.map((tierKey) => {
         const tier = tiers[tierKey];
         const lineItems = tier.items.map((item) => ({
@@ -271,12 +363,11 @@ export default function QuoteBuilderPage() {
           email: customerEmail,
         },
         property: {
-          streetAddress: propertyAddress.slice(0, 100) || "Plot 42, Sector 62",
-          city: "Noida",
-          state: "UP",
-          pinCode: "201309",
+          streetAddress: propertyAddress.trim().slice(0, 150),
+          city: siteCity.trim().slice(0, 50),
+          state: siteState,
+          pinCode: sitePin.trim(),
           existingHeatingFuel: "grid_electric",
-          electricUtility: "PVVNL",
         },
         options: optionsPayload,
       };
@@ -288,8 +379,11 @@ export default function QuoteBuilderPage() {
       });
 
       if (!quoteRes.ok) {
-        const errJson = await quoteRes.json().catch(() => ({}));
-        throw new Error(errJson.message || `Failed to create quote (HTTP ${quoteRes.status})`);
+        setSubmitError({
+          message: await readApiError(quoteRes, `We couldn't save the quote (HTTP ${quoteRes.status}).`),
+          signIn: quoteRes.status === 401 || quoteRes.status === 403,
+        });
+        return;
       }
 
       const quoteData = await quoteRes.json();
@@ -298,173 +392,280 @@ export default function QuoteBuilderPage() {
 
       setCreatedQuoteId(quoteId);
       setCreatedQuoteToken(linkToken);
+      setQuoteSent(true);
 
       // 3. Dispatch / Send quote via POST /v1/quotes/:id/send
-      const sendRes = await apiFetch(`/v1/quotes/${quoteId}/send`, {
-        method: "POST",
-      });
-
-      if (sendRes.ok) {
-        const sendData = await sendRes.json();
-        if (sendData.link) {
-          const extractedToken = sendData.link.replace("/quote/", "");
-          setCreatedQuoteToken(extractedToken);
-        }
-        setSmsNotice("Quote link generated and bound to homeowner phone. (SMS gateway integration required for cellular delivery).");
-      } else {
-        setSmsNotice("Quote saved successfully in cloud database. Direct SMS dispatch requires SMS gateway credentials.");
+      try {
+        await sendSavedQuote(quoteId);
+      } catch (err: unknown) {
+        setSendError(describeNetworkError(err, "The quote was saved but couldn't be sent."));
       }
-
-      setQuoteSent(true);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to save quote";
-      setSubmitError(message);
+      setSubmitError({ message: describeNetworkError(err, "We couldn't save the quote."), signIn: false });
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  /** Retry only the send step, so a second click doesn't create a duplicate quote. */
+  const handleRetrySend = async () => {
+    if (!createdQuoteId || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await sendSavedQuote(createdQuoteId);
+    } catch (err: unknown) {
+      setSendError(describeNetworkError(err, "The quote was saved but couldn't be sent."));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/quote/${createdQuoteToken}`);
+      setLinkCopied(true);
+    } catch {
+      setLinkCopied(false);
+    }
+  };
+
+  const closeModals = () => {
+    setShowVersionHistory(false);
+    setShowEquipmentSelector(null);
+  };
+
+  const secondaryHeaderButton =
+    "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors lg:px-3";
+
   return (
-    <div className={`min-h-screen ${isPresentationMode ? "bg-slate-900 text-white" : "bg-slate-50 text-slate-900"}`}>
+    <div className={`min-h-dvh ${isPresentationMode ? "bg-slate-900 text-white" : "bg-mist text-ink"}`}>
       {/* Top Header */}
-      <header className={`border-b ${isPresentationMode ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"} px-4 sm:px-6 py-2.5 min-h-16 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40`}>
-        <div className="flex items-center space-x-3">
-          <Link
-            href="/contractor/pipeline"
-            className={`p-1.5 rounded-lg ${isPresentationMode ? "hover:bg-slate-800" : "hover:bg-slate-100"}`}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-base sm:text-xl font-bold flex items-center space-x-2">
-              <span>Quote Builder</span>
-              {isPresentationMode && (
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
-                  Customer Mode
-                </span>
-              )}
-            </h1>
-            <p className={`text-xs ${isPresentationMode ? "text-slate-400" : "text-slate-500"} line-clamp-1`}>
-              Customer: {customerName} · {propertyAddress}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {/* Autosave Status Indicator (FR-301) */}
-          {!isPresentationMode && (
-            <div className="hidden md:flex items-center space-x-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Autosaved {lastAutosaved}</span>
-            </div>
-          )}
-
-          {/* Quote Version History Toggle (FR-302) */}
-          {!isPresentationMode && (
-            <button
-              onClick={() => setShowVersionHistory(true)}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-              title="Quote Version History"
-            >
-              <History className="w-3.5 h-3.5 text-slate-500" />
-              <span>{quoteVersion}</span>
-            </button>
-          )}
-
-          {/* PDF Export Action (FR-305) */}
-          <button
-            onClick={() => window.print()}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-            title="Export / Print Quote PDF"
-          >
-            <FileDown className="w-3.5 h-3.5 text-slate-500" />
-            <span className="hidden sm:inline">Export PDF</span>
-          </button>
-
-          <button
-            onClick={() => setIsPresentationMode(!isPresentationMode)}
-            className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium border transition ${
-              isPresentationMode
-                ? "bg-slate-800 border-slate-700 text-white hover:bg-slate-700"
-                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            <Eye className="w-4 h-4" />
-            <span>{isPresentationMode ? "Exit Presentation" : "In-Home Presentation"}</span>
-          </button>
-
-          {!isPresentationMode && (
-            <button
-              onClick={handleSendQuote}
-              disabled={isSubmitting}
-              className={`flex items-center space-x-2 bg-brand-600 hover:bg-brand-700 text-white px-5 py-2 rounded-lg text-sm font-semibold shadow-sm transition ${
-                isSubmitting ? "opacity-60 cursor-not-allowed" : ""
+      <header
+        className={`sticky top-0 z-40 border-b ${
+          isPresentationMode ? "border-slate-800 bg-slate-900" : "border-line bg-white"
+        }`}
+      >
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+            <Link
+              href="/contractor/pipeline"
+              aria-label="Back to pipeline"
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                isPresentationMode ? "hover:bg-slate-800" : "hover:bg-mist"
               }`}
             >
-              <Send className="w-4 h-4" />
-              <span>{isSubmitting ? "Persisting & Generating Link..." : "Send to Homeowner"}</span>
+              <ArrowLeft className="h-5 w-5" aria-hidden />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="flex flex-wrap items-center gap-x-2 font-display text-lg font-semibold tracking-tight sm:text-xl">
+                <span>Quote builder</span>
+                {isPresentationMode && (
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/20 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-300">
+                    Customer view
+                  </span>
+                )}
+              </h1>
+              <p className={`truncate text-xs ${isPresentationMode ? "text-slate-400" : "text-ink-muted"}`}>
+                {customerName}, {siteCity}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex w-full items-center justify-end gap-1.5 sm:ml-auto sm:w-auto sm:gap-2">
+            {/* Autosave Status Indicator (FR-301) */}
+            {!isPresentationMode && (
+              <div className="hidden items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs text-ink-muted xl:flex">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden></span>
+                <span>Autosaved {lastAutosaved.toLowerCase()}</span>
+              </div>
+            )}
+
+            {/* Quote Version History Toggle (FR-302) */}
+            {!isPresentationMode && (
+              <button
+                type="button"
+                onClick={() => setShowVersionHistory(true)}
+                aria-haspopup="dialog"
+                aria-label={`Version history, ${quoteVersion}`}
+                title="Version history"
+                className={`${secondaryHeaderButton} border-line text-ink-soft hover:bg-mist`}
+              >
+                <History className="h-4 w-4 text-ink-muted" aria-hidden />
+                <span className="hidden lg:inline">{quoteVersion}</span>
+              </button>
+            )}
+
+            {/* PDF Export Action (FR-305) */}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              aria-label="Export PDF"
+              title="Export or print the quote as PDF"
+              className={`${secondaryHeaderButton} ${
+                isPresentationMode
+                  ? "border-slate-700 text-slate-200 hover:bg-slate-800"
+                  : "border-line text-ink-soft hover:bg-mist"
+              }`}
+            >
+              <FileDown className="h-4 w-4" aria-hidden />
+              <span className="hidden lg:inline">Export PDF</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setIsPresentationMode(!isPresentationMode)}
+              aria-pressed={isPresentationMode}
+              aria-label={isPresentationMode ? "Exit presentation" : "In-home presentation"}
+              className={`inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors ${
+                isPresentationMode
+                  ? "border-slate-700 bg-slate-800 px-4 text-white hover:bg-slate-700"
+                  : "border-line bg-white px-2.5 text-ink-soft hover:bg-mist md:px-4"
+              }`}
+            >
+              <Eye className="h-4 w-4" aria-hidden />
+              <span className={isPresentationMode ? "" : "hidden md:inline"}>
+                {isPresentationMode ? "Exit presentation" : "In-home presentation"}
+              </span>
+            </button>
+
+            {!isPresentationMode && (
+              <button
+                type="button"
+                onClick={handleSendQuote}
+                disabled={isSubmitting || (quoteSent && !sendError)}
+                aria-busy={isSubmitting}
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-leaf px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-leaf-dark disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:px-5"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+                ) : (
+                  <Send className="h-4 w-4 shrink-0" aria-hidden />
+                )}
+                <span className="min-w-0 truncate">
+                  {isSubmitting ? "Sending…" : quoteSent && !sendError ? "Sent to homeowner" : "Send to homeowner"}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       {/* Submit Error Banner */}
       {submitError && (
-        <div className="max-w-7xl mx-auto px-6 pt-6">
-          <div className="bg-red-50 border border-red-300 text-red-900 rounded-xl p-4 flex items-center justify-between text-xs">
-            <span>
-              <strong>Submission Error:</strong> {submitError} (Make sure you are logged in as an active contractor)
-            </span>
-            <Link href="/contractor/login" className="underline font-bold text-red-900">
-              Sign In →
-            </Link>
+        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden />
+              <p className="min-w-0 break-words">
+                <strong>The quote wasn&apos;t saved.</strong> {submitError.message}
+                {submitError.signIn && " Sign in with your installer account, then try again."}
+              </p>
+            </div>
+            {submitError.signIn && (
+              <Link
+                href="/contractor/login"
+                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-red-300 bg-white px-4 font-semibold text-red-900 hover:bg-red-100"
+              >
+                <LogIn className="h-4 w-4" aria-hidden /> Sign in
+              </Link>
+            )}
           </div>
         </div>
       )}
 
       {/* Quote Sent Banner */}
       {quoteSent && (
-        <div className="max-w-7xl mx-auto px-6 pt-6">
-          <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center space-x-3">
-              <Check className="w-5 h-5 text-emerald-600 shrink-0" />
-              <div>
-                <p className="font-bold">Quote Persisted & Generated Successfully!</p>
-                <p className="text-xs text-emerald-700">
-                  {smsNotice || `Bound to recipient phone: ${customerPhone}`}
+        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
+          <div
+            role="status"
+            className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+              sendError ? "border-amber-300 bg-amber-50 text-amber-950" : "border-emerald-300 bg-emerald-50 text-emerald-950"
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              {sendError ? (
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+              ) : (
+                <Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" aria-hidden />
+              )}
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {sendError ? "Quote saved, but not sent" : "Quote saved and ready to share"}
                 </p>
-                <p className="text-[11px] text-emerald-800 font-mono mt-0.5">
-                  Secure Token: {createdQuoteToken}
+                <p className={`mt-0.5 break-words text-sm ${sendError ? "text-amber-900" : "text-emerald-800"}`}>
+                  {sendError ?? smsNotice ?? `Linked to ${customerPhone}.`}
                 </p>
+                <p className="mt-1 break-all font-mono text-xs text-ink-soft">/quote/{createdQuoteToken}</p>
               </div>
             </div>
-            <Link
-              href={`/quote/${createdQuoteToken}`}
-              target="_blank"
-              className="text-xs font-semibold bg-emerald-700 text-white px-4 py-2 rounded-lg hover:bg-emerald-800 transition shrink-0"
-            >
-              Open Homeowner View →
-            </Link>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              {sendError ? (
+                <button
+                  type="button"
+                  onClick={handleRetrySend}
+                  disabled={isSubmitting}
+                  className="inline-flex min-h-11 flex-auto items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60 sm:flex-none"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isSubmitting ? "animate-spin" : ""}`} aria-hidden />
+                  Try sending again
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex min-h-11 flex-auto items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 sm:flex-none"
+                >
+                  {linkCopied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                  {linkCopied ? "Copied" : "Copy link"}
+                </button>
+              )}
+              {!sendError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteSent(false);
+                    setCreatedQuoteId(null);
+                    setSmsNotice(null);
+                  }}
+                  className="inline-flex min-h-11 flex-auto items-center justify-center rounded-xl px-4 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 sm:flex-none"
+                >
+                  Edit and send a new version
+                </button>
+              )}
+              <Link
+                href={`/quote/${createdQuoteToken}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 flex-auto items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 sm:flex-none"
+              >
+                Open customer view
+                <ExternalLink className="h-4 w-4" aria-hidden />
+                <span className="sr-only">(opens in a new tab)</span>
+              </Link>
+            </div>
           </div>
         </div>
       )}
 
       {/* Main Quote Columns */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Compliance Notice */}
         {!isPresentationMode && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-blue-900">
-            <div className="flex items-center space-x-2">
-              <ShieldAlert className="w-4 h-4 text-blue-600 flex-shrink-0" />
+          <div className="mb-6 flex flex-col items-start justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-sm text-blue-950 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" aria-hidden />
               <span>
-                <strong>Single Price Rule Active:</strong> Cash price and financed price are strictly identical.
-                Zero dealer markups or dual pricing stored.
+                <strong>Single price rule:</strong> the cash price and the financed price are the same. No dealer markups
+                or dual pricing.
               </span>
             </div>
-            <div className="flex items-center space-x-2 shrink-0">
-              <span className="text-slate-500 font-medium">Currency:</span>
-              <span className="bg-white border border-emerald-300 px-2 py-0.5 rounded font-bold text-emerald-800">
-                INR (₹) Indian Rupee
+            <div className="flex shrink-0 items-center gap-2 text-xs">
+              <span className="font-medium text-ink-muted">Currency</span>
+              <span className="rounded border border-emerald-300 bg-white px-2 py-0.5 font-semibold text-emerald-800">
+                INR (₹)
               </span>
             </div>
           </div>
@@ -472,93 +673,161 @@ export default function QuoteBuilderPage() {
 
         {/* Customer & Project Details Card (B-03) */}
         {!isPresentationMode && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-8 shadow-sm">
-            <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-              Customer & Project Information
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <section
+            aria-labelledby="customer-details-title"
+            className="mb-8 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5"
+          >
+            <h2 id="customer-details-title" className="mb-3 font-display text-base font-semibold text-ink">
+              Customer details
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label htmlFor="customerName" className="text-xs font-semibold text-slate-600 block mb-1">Customer Full Name</label>
+                <label htmlFor="customerName" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  Full name
+                </label>
                 <input
                   id="customerName"
                   type="text"
+                  autoComplete="off"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-emerald-500"
+                  className="min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
                 />
               </div>
               <div>
-                <label htmlFor="customerPhone" className="text-xs font-semibold text-slate-600 block mb-1">Mobile Phone (For Link SMS)</label>
+                <label htmlFor="customerPhone" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  Mobile number
+                </label>
                 <input
                   id="customerPhone"
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-emerald-500"
+                  className="tabular min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
                 />
               </div>
               <div>
-                <label htmlFor="customerEmail" className="text-xs font-semibold text-slate-600 block mb-1">Email Address</label>
+                <label htmlFor="customerEmail" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  Email
+                </label>
                 <input
                   id="customerEmail"
                   type="email"
+                  inputMode="email"
+                  autoComplete="off"
                   value={customerEmail}
                   onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-emerald-500"
+                  className="min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
                 />
               </div>
               <div>
-                <label htmlFor="propertyAddress" className="text-xs font-semibold text-slate-600 block mb-1">Property Address</label>
+                <label htmlFor="propertyAddress" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  Site address (house, street, area)
+                </label>
                 <input
                   id="propertyAddress"
                   type="text"
+                  autoComplete="off"
                   value={propertyAddress}
                   onChange={(e) => setPropertyAddress(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-emerald-500"
+                  className="min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
+                />
+              </div>
+              <div>
+                <label htmlFor="siteCity" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  City
+                </label>
+                <input
+                  id="siteCity"
+                  type="text"
+                  autoComplete="off"
+                  value={siteCity}
+                  onChange={(e) => setSiteCity(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
+                />
+              </div>
+              <div>
+                <label htmlFor="siteState" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  State
+                </label>
+                <select
+                  id="siteState"
+                  value={siteState}
+                  onChange={(e) => setSiteState(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
+                >
+                  {INDIAN_STATES.map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="sitePin" className="mb-1 block text-xs font-semibold text-ink-soft">
+                  PIN code
+                </label>
+                <input
+                  id="sitePin"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={6}
+                  value={sitePin}
+                  onChange={(e) => setSitePin(e.target.value.replace(/\D/g, ""))}
+                  className="tabular min-h-11 w-full rounded-xl border border-line px-3 text-sm focus:border-leaf focus:ring-1 focus:ring-leaf"
                 />
               </div>
             </div>
-          </div>
+          </section>
         )}
 
         {/* 3 Tier Columns */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
           {(["good", "better", "best"] as const).map((tierKey) => {
             const tier = tiers[tierKey];
             const total = calculateTotal(tierKey);
             const netPrice = Math.max(0, total - tier.rebate);
             const emiInfo = getEmi(tierKey);
             const isHighlighted = tierKey === "better";
+            const tierLabel = TIER_LABELS[tierKey];
 
             return (
-              <div
+              <section
                 key={tierKey}
-                className={`rounded-2xl border transition relative flex flex-col ${
+                aria-labelledby={`tier-${tierKey}-heading`}
+                className={`relative flex min-w-0 flex-col rounded-2xl border transition ${
                   isHighlighted
                     ? isPresentationMode
                       ? "border-emerald-500 bg-slate-800/80 shadow-2xl ring-2 ring-emerald-500"
                       : "border-brand-500 bg-white shadow-xl ring-2 ring-brand-500"
                     : isPresentationMode
                     ? "border-slate-800 bg-slate-800/40"
-                    : "border-slate-200 bg-white shadow-sm"
+                    : "border-line bg-white shadow-sm"
                 }`}
               >
                 {/* Popular Badge on "Better" Tier */}
                 {isHighlighted && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-brand-600 text-white text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full shadow-md flex items-center space-x-1">
-                    <Sparkles className="w-3 h-3 text-amber-300" />
-                    <span>Recommended Value</span>
+                  <div className="absolute -top-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white shadow-md">
+                    <Sparkles className="h-3 w-3 text-sun" aria-hidden />
+                    <span>Recommended</span>
                   </div>
                 )}
 
                 {/* Card Header */}
-                <div className="p-6 border-b border-slate-100">
-                  <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                    {tierKey.toUpperCase()} TIER
+                <div className={`border-b p-4 sm:p-6 ${isPresentationMode ? "border-slate-700" : "border-line"}`}>
+                  <h3
+                    id={`tier-${tierKey}-heading`}
+                    className={`mb-1 text-sm font-semibold ${isPresentationMode ? "text-slate-400" : "text-ink-muted"}`}
+                  >
+                    {tierLabel} tier
                   </h3>
                   <input
                     type="text"
                     disabled={isPresentationMode}
+                    aria-label={`${tierLabel} tier title`}
                     value={tier.title}
                     onChange={(e) =>
                       setTiers({
@@ -566,23 +835,33 @@ export default function QuoteBuilderPage() {
                         [tierKey]: { ...tier, title: e.target.value },
                       })
                     }
-                    className={`text-lg font-bold w-full bg-transparent border-0 p-0 focus:ring-0 ${
-                      isPresentationMode ? "text-white" : "text-slate-900"
+                    className={`w-full rounded-md border-0 bg-transparent p-0 font-display text-lg font-semibold focus:ring-0 disabled:opacity-100 ${
+                      isPresentationMode ? "text-white" : "text-ink"
                     }`}
                   />
 
                   {/* Cash Price Display */}
-                  <div className="mt-4 pt-4 border-t border-slate-100 flex items-baseline justify-between">
-                    <div>
-                      <span className="text-xs text-slate-400 uppercase font-semibold">Total Price</span>
-                      <div className="text-3xl font-extrabold text-slate-900 tracking-tight">
+                  <div
+                    className={`mt-4 flex flex-wrap items-end justify-between gap-3 border-t pt-4 ${
+                      isPresentationMode ? "border-slate-700" : "border-line"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className={`text-xs font-semibold ${isPresentationMode ? "text-slate-400" : "text-ink-muted"}`}>
+                        Total price
+                      </span>
+                      <div
+                        className={`tabular font-display text-2xl font-semibold tracking-tight sm:text-3xl ${
+                          isPresentationMode ? "text-white" : "text-ink"
+                        }`}
+                      >
                         {formatCurrency(total * 100, currency)}
                       </div>
                     </div>
                     {tier.rebate > 0 && (
-                      <div className="text-right">
-                        <span className="text-xs text-emerald-600 font-semibold block">Rebates Applied</span>
-                        <span className="text-sm font-bold text-emerald-600">
+                      <div className="rounded-lg bg-sun-light px-2.5 py-1.5 text-right">
+                        <span className="block text-xs font-medium text-sun-dark">PM Surya Ghar subsidy</span>
+                        <span className="tabular text-sm font-semibold text-sun-dark">
                           -{formatCurrency(tier.rebate * 100, currency)}
                         </span>
                       </div>
@@ -590,189 +869,224 @@ export default function QuoteBuilderPage() {
                   </div>
 
                   {/* Net Price after incentives */}
-                  <div className="mt-2 bg-slate-50 rounded-lg p-2.5 flex items-center justify-between text-xs">
-                    <span className="text-slate-600 font-medium">Net Price After Rebates:</span>
-                    <span className="font-bold text-slate-900 text-sm">
+                  <div
+                    className={`mt-3 flex items-center justify-between gap-3 rounded-lg p-2.5 text-xs ${
+                      isPresentationMode ? "bg-slate-900/50 text-slate-300" : "bg-mist text-ink-soft"
+                    }`}
+                  >
+                    <span className="font-medium">Net price after subsidy</span>
+                    <span className={`tabular text-sm font-semibold ${isPresentationMode ? "text-white" : "text-ink"}`}>
                       {formatCurrency(netPrice * 100, currency)}
                     </span>
                   </div>
 
                   {/* Example EMI Box (CMP-01 compliant) */}
-                  <div className="mt-4 bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-emerald-800">Estimated Monthly</span>
-                      <span className="text-xs text-slate-500">10% down, 60 mos</span>
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3">
+                      <span className="text-xs font-semibold text-emerald-800">Estimated EMI</span>
+                      <span className="text-xs text-ink-muted">10% down, 60 months</span>
                     </div>
-                    <div className="text-2xl font-black text-emerald-700 mt-0.5">
+                    <div className="tabular mt-0.5 font-display text-2xl font-semibold text-emerald-700">
                       {formatCurrency(Math.round(emiInfo.monthly * 100), currency)}
-                      <span className="text-xs font-medium text-slate-500"> / month</span>
+                      <span className="font-sans text-xs font-medium text-ink-muted"> / month</span>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Example based on {emiInfo.rate}% APR for 60 months. Subject to lender approval.
+                    <p className="mt-1 text-[11px] leading-snug text-ink-muted">
+                      Example at {emiInfo.rate}% APR for 60 months. Subject to lender approval.
                     </p>
                   </div>
                 </div>
 
                 {/* Line Items List */}
-                <div className="p-6 flex-1 space-y-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Scope of Work ({tier.items.length})
+                <div className="flex-1 space-y-3 p-4 sm:p-6">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className={`text-xs font-semibold ${isPresentationMode ? "text-slate-400" : "text-ink-muted"}`}>
+                      Scope of work ({tier.items.length})
                     </span>
                     {!isPresentationMode && (
-                      <div className="flex items-center space-x-2">
+                      <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => setShowEquipmentSelector(tierKey)}
-                          className="text-xs text-blue-600 hover:text-blue-700 font-semibold flex items-center space-x-1 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded transition"
-                          title="Insert equipment from certified MNRE ALMM directory"
+                          aria-haspopup="dialog"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-blue-50 px-2.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100"
+                          title="Insert equipment from the MNRE ALMM list"
                         >
-                          <Cpu className="w-3 h-3" />
-                          <span>ALMM Catalog</span>
+                          <Cpu className="h-3.5 w-3.5" aria-hidden />
+                          <span>ALMM catalogue</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => addLineItem(tierKey)}
-                          className="text-xs text-brand-600 hover:text-brand-700 font-semibold flex items-center space-x-1"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Item</span>
+                          <Plus className="h-3.5 w-3.5" aria-hidden />
+                          <span>Add item</span>
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {tier.items.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`p-3 rounded-xl border text-sm flex items-center justify-between ${
-                        isPresentationMode ? "bg-slate-800/40 border-slate-700" : "bg-slate-50/60 border-slate-200"
-                      }`}
-                    >
-                      <div className="flex-1 mr-2">
+                  <ul className="space-y-3">
+                    {tier.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className={`rounded-xl border p-3 text-sm ${
+                          isPresentationMode ? "border-slate-700 bg-slate-800/40" : "border-line bg-mist/60"
+                        }`}
+                      >
                         {isPresentationMode ? (
-                          <span className="font-medium text-slate-200">{item.label}</span>
+                          <span className="block break-words font-medium text-slate-200">{item.label}</span>
                         ) : (
                           <input
                             type="text"
+                            aria-label="Item description"
                             value={item.label}
                             onChange={(e) => updateLineItem(tierKey, item.id, "label", e.target.value)}
-                            className="w-full bg-transparent border-0 p-0 text-sm font-medium focus:ring-0 text-slate-800"
+                            className="w-full rounded-md border-0 bg-transparent p-0 text-sm font-medium text-ink focus:ring-0"
                           />
                         )}
-                        {!isPresentationMode ? (
-                          <select
-                            value={item.type}
-                            onChange={(e) => updateLineItem(tierKey, item.id, "type", e.target.value)}
-                            className="text-[10px] text-slate-500 uppercase font-bold bg-transparent border-0 p-0 focus:ring-0 cursor-pointer"
-                          >
-                            <option value="equipment">Equipment</option>
-                            <option value="labour">Labour & Install</option>
-                            <option value="electrical">Electrical</option>
-                            <option value="permits">Permits & Fees</option>
-                            <option value="other">Other Scope</option>
-                          </select>
-                        ) : (
-                          <span className="text-[10px] text-slate-400 uppercase font-bold block mt-0.5">
-                            {item.type}
-                          </span>
-                        )}
-                      </div>
 
-                      <div className="flex items-center space-x-2">
-                        {isPresentationMode ? (
-                          <span className="font-bold text-slate-200">
-                            {formatCurrency(item.amount * 100, currency)}
-                          </span>
-                        ) : (
-                          <input
-                            type="number"
-                            min="0"
-                            value={item.amount}
-                            onChange={(e) => updateLineItem(tierKey, item.id, "amount", Math.max(0, parseInt(e.target.value, 10) || 0))}
-                            className="w-20 text-right bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:ring-1 focus:ring-brand-500"
-                          />
-                        )}
-                        {!isPresentationMode && (
-                          <button
-                            onClick={() => removeLineItem(tierKey, item.id)}
-                            className="text-slate-400 hover:text-red-500"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          {!isPresentationMode ? (
+                            <select
+                              aria-label="Item category"
+                              value={item.type}
+                              onChange={(e) => updateLineItem(tierKey, item.id, "type", e.target.value)}
+                              className="min-h-10 min-w-0 cursor-pointer rounded-md border-0 bg-transparent p-0 text-xs font-medium text-ink-muted focus:ring-0"
+                            >
+                              <option value="equipment">{CATEGORY_LABELS.equipment}</option>
+                              <option value="labour">{CATEGORY_LABELS.labour}</option>
+                              <option value="electrical">{CATEGORY_LABELS.electrical}</option>
+                              <option value="permits">{CATEGORY_LABELS.permits}</option>
+                              <option value="other">{CATEGORY_LABELS.other}</option>
+                            </select>
+                          ) : (
+                            <span className="min-w-0 text-xs font-medium text-slate-400">
+                              {CATEGORY_LABELS[item.type] ?? item.type}
+                            </span>
+                          )}
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {isPresentationMode ? (
+                              <span className="tabular font-semibold text-slate-200">
+                                {formatCurrency(item.amount * 100, currency)}
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                inputMode="numeric"
+                                aria-label={`Amount in rupees for ${item.label}`}
+                                value={item.amount}
+                                onChange={(e) => updateLineItem(tierKey, item.id, "amount", Math.max(0, parseInt(e.target.value, 10) || 0))}
+                                className="tabular min-h-10 w-28 rounded-lg border border-line bg-white px-2 text-right text-xs font-semibold focus:border-leaf focus:ring-1 focus:ring-leaf"
+                              />
+                            )}
+                            {!isPresentationMode && (
+                              <button
+                                type="button"
+                                onClick={() => removeLineItem(tierKey, item.id)}
+                                aria-label={`Remove ${item.label}`}
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
 
                 {/* Footer Savings Projection (AI-02) */}
-                <div className={`p-4 border-t text-xs rounded-b-2xl ${isPresentationMode ? "border-slate-800 bg-slate-800/20" : "border-slate-100 bg-slate-50"}`}>
-                  <div className="flex items-center justify-between text-slate-500">
-                    <span>Est. Annual Energy Savings:</span>
-                    <span className="font-bold text-emerald-600">{tier.savingsEst}</span>
-                  </div>
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t p-4 text-xs ${
+                    isPresentationMode ? "border-slate-700 bg-slate-800/20 text-slate-400" : "border-line bg-mist text-ink-muted"
+                  }`}
+                >
+                  <span>Estimated yearly savings</span>
+                  <span className="tabular rounded-md bg-sun-light px-2 py-0.5 font-semibold text-sun-dark">
+                    {tier.savingsEst}
+                  </span>
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>
 
         {/* Quote Version History Modal (FR-302) */}
         {showVersionHistory && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center space-x-2">
-                  <History className="w-5 h-5 text-brand-600" />
-                  <h3 className="text-base font-bold text-slate-900">Quote Version History</h3>
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeModals();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="version-history-title"
+              className="max-h-[90dvh] w-full space-y-4 overflow-y-auto rounded-t-2xl border border-line bg-white p-5 text-ink shadow-xl sm:max-w-lg sm:rounded-2xl sm:p-6"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <History className="h-5 w-5 shrink-0 text-brand-600" aria-hidden />
+                  <h2 id="version-history-title" className="font-display text-base font-semibold text-ink">
+                    Version history
+                  </h2>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowVersionHistory(false)}
-                  className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+                  aria-label="Close version history"
+                  autoFocus
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-mist hover:text-ink"
                 >
-                  ✕
+                  <X className="h-5 w-5" aria-hidden />
                 </button>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-emerald-900">v1.2 (Current Draft)</span>
-                      <span className="bg-emerald-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
-                        ACTIVE
+              <ul className="space-y-3 text-xs">
+                <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-emerald-900">v1.2 (current draft)</span>
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                        Active
                       </span>
                     </div>
-                    <p className="text-slate-500 mt-1">Autosaved: {lastAutosaved} · Rahul Sharma</p>
-                    <p className="text-emerald-700 font-mono mt-0.5">3 Tiers · Net Financed: ₹1,22,000 (Better)</p>
+                    <p className="mt-1 text-ink-muted">Autosaved {lastAutosaved.toLowerCase()} · Rahul Sharma</p>
+                    <p className="tabular mt-0.5 text-emerald-800">3 tiers · Net financed: ₹1,22,000 (Better)</p>
                   </div>
-                  <span className="text-emerald-700 font-semibold text-xs">Viewing</span>
-                </div>
+                  <span className="text-xs font-semibold text-emerald-700">Viewing</span>
+                </li>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-slate-800">v1.1 (Previous Milestone)</span>
-                    </div>
-                    <p className="text-slate-500 mt-1">Created: 2026-11-21 14:02 UTC · Sanjay Patel</p>
-                    <p className="text-slate-600 font-mono mt-0.5">Initial draft before utility rebate tier selection</p>
+                <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-mist p-3">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-ink">v1.1 (previous)</span>
+                    <p className="mt-1 text-ink-muted">21 Nov 2026, 19:32 IST · Sanjay Patel</p>
+                    <p className="mt-0.5 text-ink-soft">First draft, before the subsidy was applied</p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => {
                       setQuoteVersion("v1.1 (Restored)");
                       setShowVersionHistory(false);
                     }}
-                    className="flex items-center space-x-1 text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden />
                     <span>Restore</span>
                   </button>
-                </div>
-              </div>
+                </li>
+              </ul>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pb-safe pt-2">
                 <button
+                  type="button"
                   onClick={() => setShowVersionHistory(false)}
-                  className="px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-ink px-4 text-sm font-semibold text-white hover:bg-ink-soft sm:w-auto"
                 >
                   Close
                 </button>
@@ -781,60 +1095,74 @@ export default function QuoteBuilderPage() {
           </div>
         )}
 
-        {/* Certified AHRI Equipment Directory Modal (FR-303, FR-401) */}
+        {/* Certified ALMM Equipment Directory Modal (FR-303, FR-401) */}
         {showEquipmentSelector && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center space-x-2">
-                  <Cpu className="w-5 h-5 text-blue-600" />
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">
-                      AHRI & NEEP Certified Directory Quick-Select
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Adding to <strong>{showEquipmentSelector.toUpperCase()}</strong> tier. Automatic SEER2/HSPF2 validation.
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeModals();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="equipment-picker-title"
+              aria-describedby="equipment-picker-description"
+              className="max-h-[90dvh] w-full space-y-4 overflow-y-auto rounded-t-2xl border border-line bg-white p-5 text-ink shadow-xl sm:max-w-lg sm:rounded-2xl sm:p-6"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+                <div className="flex min-w-0 items-start gap-2">
+                  <Cpu className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" aria-hidden />
+                  <div className="min-w-0">
+                    <h2 id="equipment-picker-title" className="font-display text-base font-semibold text-ink">
+                      ALMM-listed equipment
+                    </h2>
+                    <p id="equipment-picker-description" className="text-xs text-ink-muted">
+                      Adding to the <strong>{TIER_LABELS[showEquipmentSelector]}</strong> tier. Everything here is on
+                      the MNRE ALMM or BIS list.
                     </p>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowEquipmentSelector(null)}
-                  className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+                  aria-label="Close equipment list"
+                  autoFocus
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-mist hover:text-ink"
                 >
-                  ✕
+                  <X className="h-5 w-5" aria-hidden />
                 </button>
               </div>
 
-              <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+              <ul className="space-y-2.5">
                 {certifiedEquipmentCatalog.map((equip) => (
-                  <div
+                  <li
                     key={equip.ahriRef}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition flex items-center justify-between text-xs"
+                    className="flex flex-col gap-3 rounded-xl border border-line p-3 text-xs transition-colors hover:border-blue-300 hover:bg-blue-50/40 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center space-x-2">
-                        <span className="font-bold text-slate-900">{equip.brand} {equip.model}</span>
-                        <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
-                          AHRI #{equip.ahriRef}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="break-words font-semibold text-ink">
+                          {equip.brand} {equip.model}
+                        </span>
+                        <span className="rounded border border-line bg-mist px-1.5 py-0.5 font-mono text-[11px] text-ink-soft">
+                          {equip.ahriRef}
                         </span>
                       </div>
-                      <p className="text-slate-500">{equip.category}</p>
-                      <div className="flex items-center space-x-3 text-[11px] text-emerald-700 font-semibold">
-                        <span>SEER2: {equip.seer2}</span>
-                        <span>·</span>
-                        <span>HSPF2: {equip.hspf2}</span>
-                        <span>·</span>
-                        <span className="text-slate-700">₹{equip.suggestedPrice.toLocaleString("en-IN")} est.</span>
-                      </div>
+                      <p className="text-ink-muted">{equip.category}</p>
+                      <p className="tabular font-semibold text-ink-soft">
+                        ₹{equip.suggestedPrice.toLocaleString("en-IN")} estimated
+                      </p>
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => {
                         const targetTier = showEquipmentSelector;
                         const newItem: LineItem = {
                           id: Date.now().toString(),
                           type: "equipment",
-                          label: `${equip.brand} ${equip.model} (AHRI #${equip.ahriRef})`,
+                          label: `${equip.brand} ${equip.model} (${equip.ahriRef})`,
                           amount: equip.suggestedPrice,
                         };
                         setTiers((prev) => ({
@@ -846,18 +1174,20 @@ export default function QuoteBuilderPage() {
                         }));
                         setShowEquipmentSelector(null);
                       }}
-                      className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition"
+                      aria-label={`Add ${equip.brand} ${equip.model}`}
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
                     >
-                      Select
+                      Add
                     </button>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pb-safe pt-2">
                 <button
+                  type="button"
                   onClick={() => setShowEquipmentSelector(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line px-4 text-sm font-semibold text-ink-soft hover:bg-mist sm:w-auto"
                 >
                   Cancel
                 </button>

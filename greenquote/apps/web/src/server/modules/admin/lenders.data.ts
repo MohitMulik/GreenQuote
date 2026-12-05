@@ -1,4 +1,4 @@
-export interface LenderConfig {
+export interface LenderDefaults {
   lenderId: string;
   name: string;
   minCreditScore: number;
@@ -6,26 +6,20 @@ export interface LenderConfig {
   allowedTerms: number[];
   baseAprPct: number;
   isActive: boolean;
-  pendingChange?: {
-    proposedBy: string;
-    proposedAt: string;
-    newBaseAprPct: number;
-    newMaxLoanAmountMinor: number;
-    previousValues?: {
-      baseAprPct: number;
-      maxLoanAmountMinor: number;
-    };
-  };
 }
 
-export const mockLenders: Record<string, LenderConfig> = {
+/**
+ * Default lender panel. Inserted into MongoDB (LenderConfig collection) on first use;
+ * after that the database is the source of truth and these values are never re-applied.
+ */
+export const defaultLenders: Record<string, LenderDefaults> = {
   lnd_sbi: {
     lenderId: "lnd_sbi",
     name: "State Bank of India (Surya Ghar Solar Loan)",
     minCreditScore: 680,
     maxLoanAmountMinor: 60000000,
     allowedTerms: [36, 60, 84, 120],
-    baseAprPct: 7.00,
+    baseAprPct: 7.0,
     isActive: true,
   },
   lnd_tata_capital: {
@@ -44,15 +38,6 @@ export const mockLenders: Record<string, LenderConfig> = {
     maxLoanAmountMinor: 80000000,
     allowedTerms: [60, 120, 180],
     baseAprPct: 7.25,
-    isActive: true,
-  },
-  lnd_vermont_cu: {
-    lenderId: "lnd_vermont_cu",
-    name: "Vermont Clean Energy CU",
-    minCreditScore: 660,
-    maxLoanAmountMinor: 45000000,
-    allowedTerms: [36, 60, 84, 120],
-    baseAprPct: 7.00,
     isActive: true,
   },
 };

@@ -7,11 +7,11 @@ import { AppError } from "@/server/lib/errors";
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = requireAuth(req, ["operations"]);
-    const { id } = params;
+    const { id } = await params;
     await connectDatabase();
     const body = await req.json();
     const updated = await IncentiveProgramModel.findByIdAndUpdate(id, body, { new: true });

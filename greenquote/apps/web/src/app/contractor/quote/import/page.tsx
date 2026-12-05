@@ -2,18 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  FileText,
-  UploadCloud,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
-  Sparkles,
-  ShieldAlert,
-  ArrowLeft,
-  Check,
-  Edit2,
-} from "lucide-react";
+import { FileText, UploadCloud, CheckCircle2, AlertTriangle, ArrowRight, Check, Loader2 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
 
 interface ExtractedItem {
@@ -23,6 +12,18 @@ interface ExtractedItem {
   amount: number;
   confidence: number;
   flagged: boolean;
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  equipment: "Equipment",
+  labour: "Labour",
+  electrical: "Electrical",
+  permits: "Permits & fees",
+  other: "Other",
+};
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export default function AiQuoteImportPage() {
@@ -141,245 +142,236 @@ export default function AiQuoteImportPage() {
   const hasUnresolvedFlags = extractedData.options.some((opt) =>
     opt.items.some((item) => item.flagged)
   );
+  const flaggedCount = extractedData.options.reduce(
+    (count, opt) => count + opt.items.filter((item) => item.flagged).length,
+    0
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20">
-      {/* Top Header */}
-      <header className="border-b bg-white sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 min-h-16 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-4">
-            <Link
-              href="/contractor/pipeline"
-              className="text-slate-500 hover:text-slate-800 text-xs sm:text-sm flex items-center gap-1"
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 text-ink sm:px-6 sm:py-8 lg:px-8">
+      {/* Page title (AI quote reader, FR-304) */}
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Import a quote</h1>
+        <p className="mt-1 text-sm text-ink-soft">
+          Turn a paper or PDF quote into an editable Good / Better / Best quote.
+        </p>
+      </div>
+
+      {!fileUploaded ? (
+        <div className="mx-auto max-w-3xl">
+          <div className="rounded-2xl border-2 border-dashed border-line bg-white p-6 text-center shadow-sm transition-colors hover:border-emerald-500 sm:p-12">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+              <UploadCloud className="h-8 w-8" aria-hidden />
+            </div>
+            <h2 className="mb-2 font-display text-xl font-semibold text-ink">Read a paper or PDF quote</h2>
+            <p className="mx-auto mb-2 max-w-md text-sm text-ink-soft">
+              We read panel and inverter models, labour, permits and electrical items, and sort them into Good, Better and
+              Best options.
+            </p>
+            <p className="mx-auto mb-6 max-w-md text-xs text-ink-muted">
+              Uploading your own file isn&apos;t available yet. Try it with a sample quote.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleSimulatedUpload}
+              disabled={isProcessing}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 font-semibold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:opacity-60 sm:w-auto sm:px-6"
             >
-              <ArrowLeft className="w-4 h-4" /> Pipeline
-            </Link>
-            <div className="h-4 w-px bg-slate-200" />
-            <h1 className="text-sm sm:text-xl font-bold text-slate-900 flex items-center gap-1.5 sm:gap-2">
-              <Sparkles className="w-4 sm:w-5 h-4 sm:h-5 text-emerald-600 shrink-0" />
-              <span>AI Quote Reader & Digitizer</span>
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] sm:text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 font-semibold rounded-full border border-emerald-200 hidden sm:inline-block">
-              PRD FR-304 Compliant
-            </span>
+              {isProcessing ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Reading the quote…
+                </>
+              ) : (
+                <>
+                  <FileText className="h-4 w-4" aria-hidden /> Load a sample solar quote (PDF)
+                </>
+              )}
+            </button>
           </div>
         </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {!fileUploaded ? (
-          <div className="max-w-3xl mx-auto">
-            <div className="bg-white border-2 border-dashed border-slate-300 rounded-2xl p-12 text-center shadow-sm hover:border-emerald-500 transition-colors">
-              <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <UploadCloud className="w-8 h-8" />
+      ) : (
+        <div className="space-y-6">
+          {/* Verification banner (human-in-the-loop quality gate QG-2) */}
+          <div
+            role="status"
+            className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+              hasUnresolvedFlags
+                ? "border-amber-200 bg-amber-50 text-amber-950"
+                : "border-emerald-200 bg-emerald-50 text-emerald-950"
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              {hasUnresolvedFlags ? (
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" aria-hidden />
+              )}
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold">
+                  {hasUnresolvedFlags
+                    ? `Check ${flaggedCount} ${flaggedCount === 1 ? "item" : "items"} before you continue`
+                    : "All items checked and totals add up"}
+                </h2>
+                <p className="mt-0.5 text-sm opacity-90">
+                  {hasUnresolvedFlags
+                    ? "We read these with less than 90% confidence. Compare each one with the scan, then tap Confirm."
+                    : "Each option's total matches the sum of its line items. You can move it into the quote builder."}
+                </p>
               </div>
-              <h2 className="text-xl font-bold text-slate-900 mb-2">
-                Upload Paper or PDF Contractor Quote
-              </h2>
-              <p className="text-slate-600 max-w-md mx-auto mb-6 text-sm">
-                Our vision OCR model extracts heat pump models, labor rates, permits, and electrical items into our 3-tier Good / Better / Best quote schema.
-              </p>
-
-              <button
-                type="button"
-                onClick={handleSimulatedUpload}
-                disabled={isProcessing}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-md transition-all disabled:opacity-50"
-              >
-                {isProcessing ? (
-                  <>
-                    <span className="animate-spin text-lg">⚙</span> Scanning & Extracting Fields...
-                  </>
-                ) : (
-                  <>
-                    <FileText className="w-4 h-4" /> Load Sample HVAC Quote (PDF)
-                  </>
-                )}
-              </button>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* Verification Alert Banner */}
-            <div
-              className={`p-4 rounded-xl border flex items-start justify-between ${
-                hasUnresolvedFlags
-                  ? "bg-amber-50 border-amber-200 text-amber-900"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-900"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                {hasUnresolvedFlags ? (
-                  <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 flex-shrink-0" />
-                )}
-                <div>
-                  <h4 className="font-semibold text-sm">
-                    {hasUnresolvedFlags
-                      ? "Human-in-the-Loop Verification Required (PRD Quality Gate QG-2)"
-                      : "All Fields Verified & Arithmetic Reconciled!"}
-                  </h4>
-                  <p className="text-xs mt-0.5 opacity-90">
-                    {hasUnresolvedFlags
-                      ? "2 line items have an OCR extraction confidence below 90%. Please inspect and click 'Confirm' to approve."
-                      : "Option totals exactly equal line item sums (FR-302 arithmetic parity). Ready to transfer into Quote Builder."}
-                  </p>
-                </div>
-              </div>
+            {hasUnresolvedFlags ? (
+              <span
+                aria-disabled="true"
+                className="inline-flex min-h-11 w-full shrink-0 cursor-not-allowed items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 text-sm font-semibold text-slate-500 sm:w-auto"
+              >
+                Continue to quote builder <ArrowRight className="h-4 w-4" aria-hidden />
+              </span>
+            ) : (
               <Link
                 href="/contractor/quote/new"
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
-                  hasUnresolvedFlags
-                    ? "bg-slate-200 text-slate-500 cursor-not-allowed pointer-events-none"
-                    : "bg-emerald-600 hover:bg-emerald-700 text-white shadow"
-                }`}
+                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow transition-colors hover:bg-emerald-700 sm:w-auto"
               >
-                Transfer to Quote Builder <ArrowRight className="w-4 h-4" />
+                Continue to quote builder <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
-            </div>
+            )}
+          </div>
 
-            {/* Side-by-side Extracted Comparison */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left Column: Original Scanned Document View */}
-              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                <div className="flex items-center justify-between border-b pb-4 mb-4">
-                  <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
-                    <FileText className="w-4 h-4 text-slate-500" /> Scanned Quote Preview
-                  </h3>
-                  <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
-                    scan_noida_solar_quote.pdf
-                  </span>
-                </div>
-
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 font-mono text-xs text-slate-700 space-y-3 leading-relaxed select-none">
-                  <p className="font-bold text-slate-900 border-b pb-1">
-                    SUNVOLT GREEN ENERGY — SOLAR PROPOSAL
-                  </p>
-                  <p>Customer: Rajesh Kumar Sharma | Date: Nov 20, 2026</p>
-                  <p>Site: B-42, Sector 62, Noida, Uttar Pradesh 201309</p>
-                  <div className="border-t pt-2 space-y-1">
-                    <p className="font-semibold text-slate-800">TIER 1 (Good): ₹1,50,000.00</p>
-                    <p>• Waaree 2 kW ALMM Panels: ₹90,000</p>
-                    <p>• Turnkey Grid-Tied Installation: ₹45,000</p>
-                    <p className="text-amber-700 font-bold bg-amber-100 px-1 rounded inline-block">
-                      • DISCOM Net-Metering & CEIG: ₹15,000 [OCR: 94%]
-                    </p>
-                  </div>
-                  <div className="border-t pt-2 space-y-1">
-                    <p className="font-semibold text-slate-800">TIER 2 (Better): ₹2,20,000.00</p>
-                    <p>• Tata Power Solar 3 kW Bifacial Array: ₹1,40,000</p>
-                    <p>• 3.3 kVA Smart Hybrid Inverter: ₹45,000</p>
-                    <p className="text-amber-700 font-bold bg-amber-100 px-1 rounded inline-block">
-                      • GI Structure & Earthing (IS 3043): ₹25,000 [OCR: 92%]
-                    </p>
-                    <p>• CEIG Inspection & DISCOM Sync: ₹10,000</p>
-                  </div>
-                </div>
+          {/* Side-by-side Extracted Comparison */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left Column: Original Scanned Document View */}
+            <section
+              aria-labelledby="scan-preview-title"
+              className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6 lg:col-span-5"
+            >
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
+                <h2 id="scan-preview-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <FileText className="h-4 w-4 text-ink-muted" aria-hidden /> Scanned quote
+                </h2>
+                <span className="min-w-0 break-all rounded bg-mist px-2 py-0.5 font-mono text-xs text-ink-soft">
+                  scan_noida_solar_quote.pdf
+                </span>
               </div>
 
-              {/* Right Column: Structured Editable Extraction */}
-              <div className="lg:col-span-7 space-y-6">
-                {extractedData.options.map((opt, tierIdx) => {
-                  const lineSum = opt.items.reduce((s, it) => s + it.amount, 0);
-                  const isBalanced = lineSum === opt.price;
+              <div className="select-none space-y-3 break-words rounded-xl border border-line bg-mist p-4 font-mono text-xs leading-relaxed text-ink-soft">
+                <p className="border-b border-line pb-1 font-bold text-ink">SUNVOLT GREEN ENERGY — SOLAR PROPOSAL</p>
+                <p>Customer: Rajesh Kumar Sharma | Date: Nov 20, 2026</p>
+                <p>Site: B-42, Sector 62, Noida, Uttar Pradesh 201309</p>
+                <div className="space-y-1 border-t border-line pt-2">
+                  <p className="font-semibold text-ink">TIER 1 (Good): ₹1,50,000.00</p>
+                  <p>• Waaree 2 kW ALMM Panels: ₹90,000</p>
+                  <p>• Turnkey Grid-Tied Installation: ₹45,000</p>
+                  <p className="inline-block rounded bg-amber-100 px-1 font-bold text-amber-800">
+                    • DISCOM Net-Metering & CEIG: ₹15,000 [OCR: 88%]
+                  </p>
+                </div>
+                <div className="space-y-1 border-t border-line pt-2">
+                  <p className="font-semibold text-ink">TIER 2 (Better): ₹2,20,000.00</p>
+                  <p>• Tata Power Solar 3 kW Bifacial Array: ₹1,40,000</p>
+                  <p>• 3.3 kVA Smart Hybrid Inverter: ₹45,000</p>
+                  <p className="inline-block rounded bg-amber-100 px-1 font-bold text-amber-800">
+                    • GI Structure & Earthing (IS 3043): ₹25,000 [OCR: 86%]
+                  </p>
+                  <p>• CEIG Inspection & DISCOM Sync: ₹10,000</p>
+                </div>
+              </div>
+            </section>
 
-                  return (
-                    <div
-                      key={opt.tier}
-                      className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm"
-                    >
-                      <div className="flex items-center justify-between border-b pb-3 mb-4">
-                        <div>
-                          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                            Option: {opt.tier}
-                          </span>
-                          <h4 className="font-bold text-slate-900 mt-1">{opt.title}</h4>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-xs text-slate-500">Extracted Cash Total</span>
-                          <p className="text-lg font-bold text-slate-900">
-                            {formatCurrency(opt.price * 100, currency)}
-                          </p>
-                        </div>
+            {/* Right Column: Structured Editable Extraction */}
+            <div className="min-w-0 space-y-6 lg:col-span-7">
+              {extractedData.options.map((opt, tierIdx) => {
+                const lineSum = opt.items.reduce((s, it) => s + it.amount, 0);
+                const isBalanced = lineSum === opt.price;
+
+                return (
+                  <section
+                    key={opt.tier}
+                    aria-label={`${capitalize(opt.tier)} option`}
+                    className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6"
+                  >
+                    <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+                      <div className="min-w-0">
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                          {capitalize(opt.tier)} option
+                        </span>
+                        <h3 className="mt-1.5 break-words font-semibold text-ink">{opt.title}</h3>
                       </div>
+                      <div className="text-left sm:text-right">
+                        <span className="text-xs text-ink-muted">Total on quote</span>
+                        <p className="tabular text-lg font-semibold text-ink">
+                          {formatCurrency(opt.price * 100, currency)}
+                        </p>
+                      </div>
+                    </div>
 
-                      {/* Line Items List */}
-                      <div className="space-y-3">
-                        {opt.items.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`p-3 rounded-xl border flex items-center justify-between text-sm transition-all ${
-                              item.flagged
-                                ? "bg-amber-50/70 border-amber-300"
-                                : "bg-slate-50 border-slate-200"
-                            }`}
-                          >
-                            <div className="flex-1 pr-4">
-                              <div className="flex items-center gap-2">
-                                <span className="font-medium text-slate-900">{item.label}</span>
-                                {item.flagged && (
-                                  <span className="text-xs px-2 py-0.5 bg-amber-200 text-amber-900 rounded font-semibold flex items-center gap-1">
-                                    <AlertTriangle className="w-3 h-3" /> Review (
-                                    {Math.round(item.confidence * 100)}% conf.)
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-xs text-slate-500 uppercase tracking-wide">
-                                Category: {item.type}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                              <span className="font-bold text-slate-900">
-                                {formatCurrency(item.amount * 100, currency)}
-                              </span>
-                              {item.flagged ? (
-                                <button
-                                  type="button"
-                                  onClick={() => verifyItem(tierIdx, item.id)}
-                                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors"
-                                >
-                                  <Check className="w-3 h-3" /> Confirm
-                                </button>
-                              ) : (
-                                <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                                  <Check className="w-3 h-3" /> Verified
+                    {/* Line Items List */}
+                    <ul className="space-y-3">
+                      {opt.items.map((item) => (
+                        <li
+                          key={item.id}
+                          className={`flex flex-col gap-3 rounded-xl border p-3 text-sm transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                            item.flagged ? "border-amber-300 bg-amber-50/70" : "border-line bg-mist"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="break-words font-medium text-ink">{item.label}</span>
+                              {item.flagged && (
+                                <span className="inline-flex items-center gap-1 rounded bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-950">
+                                  <AlertTriangle className="h-3 w-3" aria-hidden />
+                                  {Math.round(item.confidence * 100)}% confidence
                                 </span>
                               )}
                             </div>
+                            <span className="text-xs text-ink-muted">{CATEGORY_LABELS[item.type] ?? capitalize(item.type)}</span>
                           </div>
-                        ))}
-                      </div>
 
-                      {/* Arithmetic Parity Check Footer */}
-                      <div className="mt-4 pt-3 border-t flex items-center justify-between text-xs text-slate-500">
-                        <span>
-                          Sum of line items:{" "}
-                          <strong className="text-slate-800">
-                            {formatCurrency(lineSum * 100, currency)}
-                          </strong>
+                          <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+                            <span className="tabular font-semibold text-ink">
+                              {formatCurrency(item.amount * 100, currency)}
+                            </span>
+                            {item.flagged ? (
+                              <button
+                                type="button"
+                                onClick={() => verifyItem(tierIdx, item.id)}
+                                aria-label={`Confirm ${item.label}`}
+                                className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-amber-700"
+                              >
+                                <Check className="h-3.5 w-3.5" aria-hidden /> Confirm
+                              </button>
+                            ) : (
+                              <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                <Check className="h-3.5 w-3.5" aria-hidden /> Verified
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* Arithmetic parity check (FR-302 / FR-308) */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
+                      <span>
+                        Sum of line items:{" "}
+                        <strong className="tabular text-ink">{formatCurrency(lineSum * 100, currency)}</strong>
+                      </span>
+                      {isBalanced ? (
+                        <span className="flex items-center gap-1 font-semibold text-emerald-700">
+                          <Check className="h-3.5 w-3.5" aria-hidden /> Matches the total
                         </span>
-                        {isBalanced ? (
-                          <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                            <Check className="w-3.5 h-3.5" /> Arithmetic match (FR-308)
-                          </span>
-                        ) : (
-                          <span className="text-rose-600 font-bold flex items-center gap-1">
-                            <AlertTriangle className="w-3.5 h-3.5" /> Mismatch with total!
-                          </span>
-                        )}
-                      </div>
+                      ) : (
+                        <span className="flex items-center gap-1 font-semibold text-rose-700">
+                          <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> Doesn&apos;t match the total
+                        </span>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
+                  </section>
+                );
+              })}
             </div>
           </div>
-        )}
-      </main>
-    </div>
+        </div>
+      )}
+    </main>
   );
 }

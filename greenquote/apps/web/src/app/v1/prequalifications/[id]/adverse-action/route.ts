@@ -5,12 +5,13 @@ import { requireAuth, errorResponse } from "@/server/auth/session";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id } = await params;
     await connectDb();
     requireAuth(req);
-    const notice = await adverseActionService.generateNotice(params.id);
+    const notice = await adverseActionService.generateNotice(id);
     if (!notice) {
       return NextResponse.json({ code: "NOT_FOUND", message: "Adverse action notice not found." }, { status: 404 });
     }

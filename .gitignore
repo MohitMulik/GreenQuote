@@ -19,7 +19,6 @@ playwright-report/
 .env.development.local
 .env.test.local
 .env.production.local
-apps/api/.env
 apps/web/.env
 apps/worker/.env
 
@@ -40,3 +39,7 @@ Thumbs.db
 
 # Background task logs & scratch
 .system_generated/
+
+# Vercel CLI
+.vercel/
+.env*.local

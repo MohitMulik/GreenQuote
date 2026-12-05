@@ -1,9 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { healthHandler } from "@/server/health";
 
-export async function GET() {
-  return NextResponse.json({
-    status: "healthy",
-    timestamp: new Date().toISOString(),
-    version: "1.0.0",
-  });
+export const dynamic = "force-dynamic";
+
+export function GET(req: NextRequest) {
+  return healthHandler(req);
 }

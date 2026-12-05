@@ -2,36 +2,49 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import {
   ShieldCheck,
   CheckCircle2,
   Clock,
   UploadCloud,
-  FileCheck,
   ArrowLeft,
   AlertTriangle,
-  Building2,
   Camera,
   Loader2,
   Info,
+  LogIn,
 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, readApiError } from "@/lib/api";
 
-export default function ContractorMilestonePage({
-  params,
-}: {
-  params: { loanId: string };
-}) {
+type MilestoneStatus = "pending" | "submitted" | "confirmed_by_homeowner" | "payout_released" | "held";
+
+const STATUS_LABELS: Record<MilestoneStatus, string> = {
+  pending: "Awaiting evidence",
+  submitted: "Evidence submitted",
+  confirmed_by_homeowner: "Homeowner confirmed",
+  payout_released: "Payout released",
+  held: "On hold",
+};
+
+/** Model number the sample loan was quoted with; evidence must match it. */
+const QUOTED_MODEL_NUMBER = "TPS-3KW-BIFACIAL";
+
+export default function ContractorMilestonePage() {
+  const routeParams = useParams<{ loanId: string }>();
+  const loanId = typeof routeParams?.loanId === "string" ? routeParams.loanId : "";
   const [activeTab, setActiveTab] = useState<"milestones" | "evidence" | "payout">("milestones");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
+  /** Why sample data is showing instead of this loan's milestones. */
+  const [demoReason, setDemoReason] = useState<{ message: string; signIn: boolean } | null>(null);
 
   // Sample Loan & Milestone State (FR-801, FR-802)
   const [loan, setLoan] = useState({
-    id: params.loanId || "ln_89410",
+    id: loanId || "ln_89410",
     homeowner: "Rajesh Kumar Sharma",
     phone: "+91 98765 43210",
     address: "B-42, Sector 62, Noida, Uttar Pradesh 201309",
@@ -46,7 +59,7 @@ export default function ContractorMilestonePage({
     type: "final_completion",
     title: "Final Installation, DISCOM Net-Metering & MNRE ALMM Verification",
     amountMinor: 22000000,
-    status: "pending" as "pending" | "submitted" | "confirmed_by_homeowner" | "payout_released" | "held",
+    status: "pending" as MilestoneStatus,
     installedModelNumber: "TPS-3KW-BIFACIAL",
     serialNumber: "SN-2026-981249",
     permitNumber: "UP-DISCOM-NET-2026-9182",
@@ -59,7 +72,7 @@ export default function ContractorMilestonePage({
     async function loadMilestones() {
       setIsLoading(true);
       try {
-        const res = await apiFetch(`/v1/milestones/${params.loanId}`);
+        const res = await apiFetch(`/v1/milestones/${loanId}`);
         if (res.ok) {
           const resData = await res.json();
           if (resData && resData.milestones && resData.milestones.length > 0) {
@@ -73,35 +86,44 @@ export default function ContractorMilestonePage({
               equipmentVerified: !!m.equipmentVerified,
             }));
             setIsDemoMode(false);
+            setDemoReason(null);
           } else {
             setIsDemoMode(true);
+            setDemoReason({ message: "This loan has no milestones yet.", signIn: false });
           }
         } else {
           setIsDemoMode(true);
+          setDemoReason(
+            res.status === 401
+              ? { message: "Your session has ended. Sign in again to see this loan's milestones.", signIn: true }
+              : { message: await readApiError(res, "We couldn't load milestones for this loan."), signIn: res.status === 403 }
+          );
         }
-      } catch (err: any) {
-        // If unauthenticated or 404, fallback to demo mode gracefully
+      } catch {
+        // Network failure: fall back to the sample record, and say so.
         setIsDemoMode(true);
+        setDemoReason({ message: "We couldn't reach the server.", signIn: false });
       } finally {
         setIsLoading(false);
       }
     }
 
-    if (params.loanId) {
+    if (loanId) {
       loadMilestones();
     } else {
       setIsLoading(false);
       setIsDemoMode(true);
+      setDemoReason({ message: "This link doesn't include a loan ID.", signIn: false });
     }
-  }, [params.loanId]);
+  }, [loanId]);
 
   const handleEvidenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setApiError(null);
 
-    const isModelMatch =
-      milestone.installedModelNumber.trim().toUpperCase() === "TPS-3KW-BIFACIAL";
+    const isModelMatch = milestone.installedModelNumber.trim().toUpperCase() === QUOTED_MODEL_NUMBER;
 
     try {
       const res = await apiFetch("/v1/milestones/submit-evidence", {
@@ -123,28 +145,36 @@ export default function ContractorMilestonePage({
           mismatchWarning: !resData.equipmentVerified,
         }));
       } else {
-        throw new Error("Backend milestone submission returned status " + res.status);
+        throw new Error(await readApiError(res, `We couldn't submit the evidence (HTTP ${res.status}).`));
       }
-    } catch (err: any) {
-      // If endpoint requires contractor authentication or specific milestone ID, update UI with clear feedback
-      if (isModelMatch) {
-        setMilestone((prev) => ({
-          ...prev,
-          status: "submitted",
-          evidenceUploaded: true,
-          equipmentVerified: true,
-          mismatchWarning: false,
-        }));
+    } catch (err: unknown) {
+      if (isDemoMode) {
+        // Sample loan: simulate the server's model check so the flow can be demonstrated.
+        if (isModelMatch) {
+          setMilestone((prev) => ({
+            ...prev,
+            status: "submitted",
+            evidenceUploaded: true,
+            equipmentVerified: true,
+            mismatchWarning: false,
+          }));
+        } else {
+          setMilestone((prev) => ({
+            ...prev,
+            evidenceUploaded: true,
+            equipmentVerified: false,
+            mismatchWarning: true,
+          }));
+        }
       } else {
-        setMilestone((prev) => ({
-          ...prev,
-          evidenceUploaded: true,
-          equipmentVerified: false,
-          mismatchWarning: true,
-        }));
-      }
-      if (!isDemoMode) {
-        setApiError(err.message || "Failed to submit evidence to backend. Demonstration mode active.");
+        // Live loan: never pretend the submission worked.
+        const message =
+          err instanceof TypeError
+            ? "We couldn't reach the server."
+            : err instanceof Error
+              ? err.message
+              : "We couldn't submit the evidence.";
+        setApiError(`${message} Your evidence was not submitted. Please try again.`);
       }
     } finally {
       setIsSubmitting(false);
@@ -164,302 +194,324 @@ export default function ContractorMilestonePage({
     }, 1500);
   };
 
+  const homeownerConfirmed = milestone.status === "confirmed_by_homeowner" || milestone.status === "payout_released";
+  const inputClass =
+    "min-h-11 w-full rounded-xl border border-line px-3 text-sm font-medium text-ink focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500";
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20">
-      {/* Header */}
-      <header className="border-b bg-white sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 min-h-16 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 sm:gap-4">
-            <Link
-              href="/contractor/pipeline"
-              className="text-slate-500 hover:text-slate-800 text-xs sm:text-sm flex items-center gap-1 shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" /> Pipeline
-            </Link>
-            <div className="h-4 w-px bg-slate-200" />
-            <div>
-              <h1 className="text-sm sm:text-xl font-bold text-slate-900 flex items-center gap-1.5 sm:gap-2">
-                <FileCheck className="w-4 sm:w-5 h-4 sm:h-5 text-emerald-600 shrink-0" />
-                <span>Milestone & Payout Tracker</span>
-              </h1>
-              <p className="text-[11px] text-slate-500 line-clamp-1">
-                Loan ID: {loan.id} · Customer: {loan.homeowner} · Lender: {loan.lender}
-              </p>
-            </div>
+    <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 text-ink sm:px-6 sm:py-8 lg:px-8">
+      {/* Page title */}
+      <div className="space-y-3">
+        <Link
+          href="/contractor/pipeline"
+          className="-ml-2 inline-flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-ink-soft hover:bg-white hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Pipeline
+        </Link>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+              Milestone &amp; payout tracker
+            </h1>
+            <p className="mt-1 break-words text-sm text-ink-soft">
+              Loan <span className="font-mono text-xs">{loan.id}</span> · {loan.homeowner} · {loan.lender}
+            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={`text-[10px] sm:text-xs px-2.5 sm:px-3 py-1 font-semibold rounded-full border whitespace-nowrap ${
-                milestone.status === "payout_released"
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                  : milestone.status === "confirmed_by_homeowner"
-                  ? "bg-blue-50 text-blue-700 border-blue-300"
+          <span
+            role="status"
+            className={`inline-flex w-fit shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+              milestone.status === "payout_released"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                : milestone.status === "confirmed_by_homeowner"
+                  ? "border-blue-300 bg-blue-50 text-blue-800"
                   : milestone.status === "submitted"
-                  ? "bg-amber-50 text-amber-700 border-amber-300"
-                  : "bg-slate-100 text-slate-600 border-slate-300"
-              }`}
-            >
-              Status: {milestone.status.replace(/_/g, " ").toUpperCase()}
-            </span>
-          </div>
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : milestone.status === "held"
+                      ? "border-rose-300 bg-rose-50 text-rose-800"
+                      : "border-slate-300 bg-slate-100 text-slate-700"
+            }`}
+          >
+            {STATUS_LABELS[milestone.status] ?? milestone.status.replace(/_/g, " ")}
+          </span>
         </div>
-      </header>
+      </div>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Demo Mode or Loading Banner */}
-        {isLoading && (
-          <div className="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-center gap-3 text-xs">
-            <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-            <span>Fetching loan and milestone records from GreenQuote API...</span>
-          </div>
-        )}
+      {/* Demo Mode or Loading Banner */}
+      {isLoading && (
+        <div role="status" className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-600" aria-hidden />
+          <span>Loading loan and milestone details…</span>
+        </div>
+      )}
 
-        {isDemoMode && !isLoading && (
-          <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl flex items-start gap-3 text-xs">
-            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Demonstration Milestone Environment</span>
-              <p className="mt-0.5 text-amber-800">
-                Displaying sample loan record for {loan.id}. Live production milestones require an authenticated contractor session with corresponding lender disbursement covenants.
+      {isDemoMode && !isLoading && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+            <div className="min-w-0">
+              <p className="font-semibold">You&apos;re looking at a sample loan</p>
+              <p className="mt-0.5 break-words text-amber-900">
+                {demoReason?.message ?? "We couldn't load this loan."} The details below are sample data, not loan{" "}
+                <span className="font-mono text-xs">{loan.id}</span>.
               </p>
             </div>
           </div>
-        )}
-
-        {apiError && (
-          <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl flex items-center gap-3 text-xs">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{apiError}</span>
-          </div>
-        )}
-
-        {/* Deal Summary Banner */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div>
-            <span className="text-xs text-slate-400 font-semibold block uppercase">Financed Installation Amount</span>
-            <span className="text-2xl font-black text-slate-900">
-              {formatCurrency(loan.totalAmountMinor, loan.currency)}
-            </span>
-            <span className="text-xs text-emerald-600 font-medium block mt-1">
-              Zero Dealer Fee Parity (FR-308)
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 font-semibold block uppercase">Quoted Equipment (AHRI Verified)</span>
-            <span className="text-sm font-bold text-slate-900 block mt-1">
-              {loan.quotedEquipment}
-            </span>
-            <span className="text-xs text-slate-500 block mt-0.5">AHRI Ref #20893412 · Cold-Climate</span>
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 font-semibold block uppercase">Job Site Address</span>
-            <span className="text-sm font-semibold text-slate-800 block mt-1">{loan.address}</span>
-            <span className="text-xs text-slate-500 block mt-0.5">{loan.phone}</span>
-          </div>
-        </div>
-
-        {/* Milestone Steps Timeline */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Clock className="w-5 h-5 text-emerald-600" /> Milestone Progression (FR-801)
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
-            <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200">
-              <span className="text-xs font-bold text-emerald-800 uppercase block">1. Agreement Executed</span>
-              <p className="text-xs text-slate-600 mt-1">RBI Key Fact Statement (KFS) acknowledged & signed.</p>
-              <span className="text-xs text-emerald-700 font-semibold mt-2 inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Completed
-              </span>
-            </div>
-
-            <div
-              className={`p-4 rounded-xl border ${
-                milestone.evidenceUploaded
-                  ? "bg-emerald-50 border-emerald-200"
-                  : "bg-blue-50 border-blue-200"
-              }`}
+          {demoReason?.signIn && (
+            <Link
+              href="/contractor/login"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-400 bg-white px-4 font-semibold text-amber-950 hover:bg-amber-100"
             >
-              <span className="text-xs font-bold uppercase block text-slate-900">
-                2. Evidence Upload
-              </span>
-              <p className="text-xs text-slate-600 mt-1">Photos, serials & DISCOM inspection report submitted.</p>
-              {milestone.evidenceUploaded ? (
-                <span className="text-xs text-emerald-700 font-semibold mt-2 inline-flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Submitted
-                </span>
-              ) : (
-                <span className="text-xs text-blue-700 font-semibold mt-2 inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" /> Action Required
-                </span>
-              )}
-            </div>
-
-            <div
-              className={`p-4 rounded-xl border ${
-                milestone.status === "confirmed_by_homeowner" || milestone.status === "payout_released"
-                  ? "bg-emerald-50 border-emerald-200"
-                  : "bg-slate-50 border-slate-200 text-slate-400"
-              }`}
-            >
-              <span className="text-xs font-bold uppercase block">3. Homeowner Sign-off</span>
-              <p className="text-xs text-slate-500 mt-1">Consumer confirms job completion.</p>
-              {milestone.status === "confirmed_by_homeowner" || milestone.status === "payout_released" ? (
-                <span className="text-xs text-emerald-700 font-semibold mt-2 inline-flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
-                </span>
-              ) : (
-                <span className="text-xs text-slate-400 mt-2 block">Pending Sign-off</span>
-              )}
-            </div>
-
-            <div
-              className={`p-4 rounded-xl border ${
-                milestone.status === "payout_released"
-                  ? "bg-emerald-50 border-emerald-200"
-                  : "bg-slate-50 border-slate-200 text-slate-400"
-              }`}
-            >
-              <span className="text-xs font-bold uppercase block">4. Payout Disbursement</span>
-              <p className="text-xs text-slate-500 mt-1">Lender ACH dispatched to contractor bank.</p>
-              {milestone.status === "payout_released" ? (
-                <span className="text-xs text-emerald-700 font-semibold mt-2 inline-flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Disbursed
-                </span>
-              ) : (
-                <span className="text-xs text-slate-400 mt-2 block">Pending Release</span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Evidence Submission Form (FR-802) */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 mb-2">
-            <Camera className="w-5 h-5 text-emerald-600" /> Upload Installed Equipment Evidence (FR-802)
-          </h2>
-          <p className="text-xs text-slate-600 mb-6">
-            In compliance with clean energy lender covenants, provide actual installed serial numbers and nameplate photos to authorize payout release.
-          </p>
-
-          {milestone.mismatchWarning && (
-            <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <h4 className="font-bold text-sm">Equipment Model Mismatch Detected (AI-04 / FR-1001)</h4>
-                <p className="text-xs mt-1">
-                  The installed model entered does not match the MNRE ALMM-certified equipment specified in the customer loan agreement ({loan.quotedEquipment}). This installation has been placed on hold and flagged for Operations review.
-                </p>
-              </div>
-            </div>
+              <LogIn className="h-4 w-4" aria-hidden /> Sign in
+            </Link>
           )}
+        </div>
+      )}
 
-          {milestone.status === "payout_released" ? (
-            <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-2">
-              <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-              <h3 className="text-lg font-bold text-slate-900">Milestone Approved & Payout Released</h3>
-              <p className="text-xs text-slate-600 max-w-md mx-auto">
-                Disbursement authorization recorded for <strong>{formatCurrency(loan.totalAmountMinor, loan.currency)}</strong> to SunVolt Green Energy Pvt. Ltd. Current Account ending in ****9921 (IFSC: SBIN0004052).
+      {apiError && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden />
+          <span className="min-w-0 break-words">{apiError}</span>
+        </div>
+      )}
+
+      {/* Deal Summary Banner */}
+      <div className="grid grid-cols-1 gap-5 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6 md:grid-cols-3 md:gap-6">
+        <div className="min-w-0">
+          <span className="block text-xs font-semibold text-ink-muted">Financed installation amount</span>
+          <span className="tabular mt-1 block font-display text-2xl font-semibold text-ink">
+            {formatCurrency(loan.totalAmountMinor, loan.currency)}
+          </span>
+          <span className="mt-1 block text-xs font-medium text-emerald-700">
+            No dealer fee: cash and financed prices match
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="block text-xs font-semibold text-ink-muted">Quoted equipment (ALMM listed)</span>
+          <span className="mt-1 block break-words text-sm font-semibold text-ink">{loan.quotedEquipment}</span>
+          <span className="mt-0.5 block text-xs text-ink-muted">ALMM ref. ALMM-MNRE-9812 · BIS certified</span>
+        </div>
+        <div className="min-w-0">
+          <span className="block text-xs font-semibold text-ink-muted">Site address</span>
+          <span className="mt-1 block break-words text-sm font-semibold text-ink-soft">{loan.address}</span>
+          <span className="mt-0.5 block text-xs text-ink-muted">{loan.phone}</span>
+        </div>
+      </div>
+
+      {/* Milestone Steps Timeline (FR-801) */}
+      <section aria-labelledby="milestone-progress-title" className="space-y-4 rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6">
+        <h2 id="milestone-progress-title" className="flex items-center gap-2 font-display text-lg font-semibold text-ink">
+          <Clock className="h-5 w-5 text-emerald-600" aria-hidden /> Milestone progress
+        </h2>
+
+        <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
+          <li className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+            <span className="block text-sm font-semibold text-emerald-900">1. Agreement signed</span>
+            <p className="mt-1 text-xs text-ink-soft">Key Fact Statement (KFS) acknowledged and loan agreement signed.</p>
+            <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Completed
+            </span>
+          </li>
+
+          <li
+            className={`rounded-xl border p-4 ${
+              milestone.evidenceUploaded ? "border-emerald-200 bg-emerald-50" : "border-blue-200 bg-blue-50"
+            }`}
+          >
+            <span className="block text-sm font-semibold text-ink">2. Evidence upload</span>
+            <p className="mt-1 text-xs text-ink-soft">Photos, serial numbers and DISCOM inspection report.</p>
+            {milestone.evidenceUploaded ? (
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Submitted
+              </span>
+            ) : (
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700">
+                <Clock className="h-3.5 w-3.5" aria-hidden /> Action needed
+              </span>
+            )}
+          </li>
+
+          <li
+            className={`rounded-xl border p-4 ${
+              homeownerConfirmed ? "border-emerald-200 bg-emerald-50" : "border-line bg-mist"
+            }`}
+          >
+            <span className={`block text-sm font-semibold ${homeownerConfirmed ? "text-ink" : "text-ink-muted"}`}>
+              3. Homeowner sign-off
+            </span>
+            <p className="mt-1 text-xs text-ink-muted">The homeowner confirms the job is complete.</p>
+            {homeownerConfirmed ? (
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Confirmed
+              </span>
+            ) : (
+              <span className="mt-2 block text-xs text-ink-muted">Waiting for sign-off</span>
+            )}
+          </li>
+
+          <li
+            className={`rounded-xl border p-4 ${
+              milestone.status === "payout_released" ? "border-emerald-200 bg-emerald-50" : "border-line bg-mist"
+            }`}
+          >
+            <span
+              className={`block text-sm font-semibold ${milestone.status === "payout_released" ? "text-ink" : "text-ink-muted"}`}
+            >
+              4. Payout
+            </span>
+            <p className="mt-1 text-xs text-ink-muted">The lender pays your bank account by NEFT/RTGS.</p>
+            {milestone.status === "payout_released" ? (
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Paid out
+              </span>
+            ) : (
+              <span className="mt-2 block text-xs text-ink-muted">Not released yet</span>
+            )}
+          </li>
+        </ol>
+      </section>
+
+      {/* Evidence Submission Form (FR-802) */}
+      <section aria-labelledby="evidence-title" className="rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-8">
+        <h2 id="evidence-title" className="mb-2 flex items-center gap-2 font-display text-lg font-semibold text-ink">
+          <Camera className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden /> Upload installation evidence
+        </h2>
+        <p className="mb-6 text-sm text-ink-soft">
+          The lender releases your payout once the installed serial numbers and nameplate photos match the equipment in the
+          loan agreement.
+        </p>
+
+        {/* Equipment mismatch (AI-04 / FR-1001) */}
+        {milestone.mismatchWarning && (
+          <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold">Installed model doesn&apos;t match the quote</h3>
+              <p className="mt-1 break-words text-xs">
+                The model you entered doesn&apos;t match the ALMM-listed equipment in the customer&apos;s loan agreement (
+                {loan.quotedEquipment}). We&apos;ve put this payout on hold and flagged it for operations review.
               </p>
-              <div className="mt-3 p-2 bg-emerald-100/60 rounded-lg text-[11px] text-emerald-800 max-w-md mx-auto flex items-center justify-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Simulated Escrow: Real bank RTGS/NEFT execution requires live Lender CBS API integration.</span>
-              </div>
             </div>
-          ) : (
-            <form onSubmit={handleEvidenceSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Installed Outdoor Unit Model Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={milestone.installedModelNumber}
-                    onChange={(e) =>
-                      setMilestone({ ...milestone, installedModelNumber: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border rounded-lg text-sm font-medium focus:ring-2 focus:ring-emerald-500"
-                    placeholder="e.g. MSZ-FS12NA"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Must match quote: MSZ-FS12NA
+          </div>
+        )}
+
+        {milestone.status === "payout_released" ? (
+          <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center sm:p-6">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden />
+            <h3 className="font-display text-lg font-semibold text-ink">Milestone approved and payout released</h3>
+            <p className="mx-auto max-w-md text-sm text-ink-soft">
+              Payout of{" "}
+              <strong className="tabular">{formatCurrency(loan.totalAmountMinor, loan.currency)}</strong> authorised to
+              SunVolt Green Energy Pvt. Ltd., current account ending 9921 (IFSC SBIN0004052).
+            </p>
+            <div className="mx-auto mt-3 flex max-w-md items-start justify-center gap-1.5 rounded-lg bg-emerald-100/60 p-2 text-xs text-emerald-900">
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Simulated payout. Real NEFT/RTGS transfers need the lender&apos;s core banking integration.</span>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleEvidenceSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="installed-model" className="mb-1 block text-sm font-semibold text-ink-soft">
+                  Installed model number
+                </label>
+                <input
+                  id="installed-model"
+                  type="text"
+                  required
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  aria-describedby="installed-model-hint"
+                  value={milestone.installedModelNumber}
+                  onChange={(e) => setMilestone({ ...milestone, installedModelNumber: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  placeholder="e.g. TPS-3KW-BIFACIAL"
+                />
+                <span id="installed-model-hint" className="mt-1 block text-xs text-ink-muted">
+                  Must match the quoted model: {QUOTED_MODEL_NUMBER}
+                </span>
+              </div>
+
+              <div>
+                <label htmlFor="serial-number" className="mb-1 block text-sm font-semibold text-ink-soft">
+                  Serial number
+                </label>
+                <input
+                  id="serial-number"
+                  type="text"
+                  required
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={milestone.serialNumber}
+                  onChange={(e) => setMilestone({ ...milestone, serialNumber: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  placeholder="e.g. SN-2026-981249"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="permit-number" className="mb-1 block text-sm font-semibold text-ink-soft">
+                  DISCOM net-metering approval number
+                </label>
+                <input
+                  id="permit-number"
+                  type="text"
+                  required
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={milestone.permitNumber}
+                  onChange={(e) => setMilestone({ ...milestone, permitNumber: e.target.value })}
+                  className={`${inputClass} font-mono`}
+                  placeholder="e.g. UP-DISCOM-NET-2026-9182"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <span className="mb-1 block text-sm font-semibold text-ink-soft">Nameplate photo</span>
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-mist px-3 py-2 text-xs text-ink-soft">
+                  <span className="min-w-0 break-all font-mono">nameplate_tata_solar_3kw.jpg</span>
+                  <span className="flex shrink-0 items-center gap-1 font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Attached
                   </span>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Equipment Serial Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={milestone.serialNumber}
-                    onChange={(e) =>
-                      setMilestone({ ...milestone, serialNumber: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border rounded-lg text-sm font-medium focus:ring-2 focus:ring-emerald-500"
-                    placeholder="e.g. SN-2026-981249"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Municipal Electrical/Mechanical Permit Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={milestone.permitNumber}
-                    onChange={(e) =>
-                      setMilestone({ ...milestone, permitNumber: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border rounded-lg text-sm font-medium focus:ring-2 focus:ring-emerald-500"
-                    placeholder="e.g. BOS-MECH-2026-881"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nameplate / Equipment Photo
-                  </label>
-                  <div className="border border-slate-300 rounded-lg p-2.5 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
-                    <span className="font-mono">nameplate_mitsubishi_outdoor.jpg</span>
-                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Attached
-                    </span>
-                  </div>
-                </div>
               </div>
+            </div>
 
-              <div className="pt-4 border-t flex items-center justify-between">
-                {milestone.status === "submitted" ? (
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-amber-700 font-medium">
-                      Evidence submitted. Waiting for homeowner completion sign-off.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={simulateHomeownerSignoff}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow"
-                    >
-                      Simulate Homeowner Sign-off & Payout
-                    </button>
-                  </div>
-                ) : (
+            <div className="border-t border-line pt-4">
+              {milestone.status === "submitted" ? (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <span role="status" className="text-sm font-medium text-amber-800">
+                    Evidence submitted. Waiting for homeowner completion sign-off.
+                  </span>
                   <button
-                    type="submit"
-                    className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2 shadow"
+                    type="button"
+                    onClick={simulateHomeownerSignoff}
+                    className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white shadow hover:bg-blue-700 sm:w-auto"
                   >
-                    <UploadCloud className="w-4 h-4" /> Submit Evidence & Notify Homeowner
+                    Simulate homeowner sign-off (demo)
                   </button>
-                )}
-              </div>
-            </form>
-          )}
-        </div>
-      </main>
-    </div>
+                </div>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white shadow hover:bg-emerald-700 disabled:opacity-60 sm:w-auto"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <UploadCloud className="h-4 w-4" aria-hidden />
+                  )}
+                  Submit evidence &amp; notify homeowner
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
+    </main>
   );
 }

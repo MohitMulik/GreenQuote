@@ -4,17 +4,22 @@ import { requireAuth, jsonResponse, errorResponse } from "@/server/auth/session"
 import { ContractorModel } from "@/server/modules/contractors/contractor.model";
 import { AuditEventModel } from "@/server/modules/admin/audit.model";
 import { AppError } from "@/server/lib/errors";
+import { z } from "zod";
+
+const StatusSchema = z.object({
+  status: z.enum(["pending_review", "active", "suspended", "rejected"]),
+  reason: z.string().max(500).optional(),
+});
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = requireAuth(req, ["operations"]);
-    const { id } = params;
+    const { id } = await params;
     await connectDatabase();
-    const body = await req.json();
-    const { status, reason } = body;
+    const { status, reason } = StatusSchema.parse(await req.json());
 
     const contractor = await ContractorModel.findById(id);
     if (!contractor) {

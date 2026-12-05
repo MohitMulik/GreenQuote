@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { config } from "../../config/index";
 import { randomId } from "../../lib/ids";
+import { AppError } from "../../lib/errors";
 import { QuoteModel, IQuoteDocument } from "./quote.model";
 import { calculateFinancingBreakdown, IncentiveItem } from "@greenquote/shared";
 import { savingsService } from "../savings/savings.service";
@@ -117,7 +118,11 @@ export class QuotesService {
       status: "draft",
       version: 1,
       homeowner: input.homeowner,
-      property: input.property,
+      property: {
+        ...input.property,
+        // India uses 6-digit PIN codes; the persisted field is the generic postal code (zipCode).
+        zipCode: input.property.pinCode || input.property.zipCode,
+      },
       options: enrichedOptions,
       linkToken,
       linkExpiresAt,
@@ -150,9 +155,7 @@ export class QuotesService {
     }).lean();
 
     if (!quote) {
-      const err = new Error("This quote link is invalid or has expired.") as Error & { statusCode: number };
-      err.statusCode = 404;
-      throw err;
+      throw new AppError(404, "QUOTE_NOT_FOUND", "This quote link is invalid or has expired.");
     }
 
     if (isVerified) {
@@ -199,7 +202,7 @@ export class QuotesService {
   async sendQuote(quoteId: string, contractorId: string) {
     const quote = await QuoteModel.findOne({ _id: quoteId, contractorId });
     if (!quote) {
-      throw new Error("Quote not found.");
+      throw new AppError(404, "QUOTE_NOT_FOUND", "Quote not found.");
     }
 
     // Generate 6-digit OTP for secure passwordless homeowner access (FR-103)
@@ -222,13 +225,14 @@ export class QuotesService {
       metadata: { recipientPhone: quote.homeowner.phone },
     });
 
-    const isDevOrTest = !config.isProduction && config.nodeEnv !== "production";
+    // No SMS provider is integrated yet: expose the code in demo mode or outside production.
+    const exposeCode = config.demoMode || !config.isProduction;
 
     return {
       success: true,
       quoteId: quote._id.toString(),
       link: `/quote/${quote.linkToken}`,
-      ...(isDevOrTest ? { testOtp: rawOtp } : {}),
+      ...(exposeCode ? { testOtp: rawOtp } : {}),
     };
   }
 

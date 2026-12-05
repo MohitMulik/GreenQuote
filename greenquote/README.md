@@ -19,8 +19,8 @@ GreenQuote enables MNRE-empanelled rooftop solar installers and clean-energy con
 
 ## Architecture
 
-- **Frontend**: Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Lucide Icons
-- **Backend**: Node.js 20+ & Express.js REST API, Modular Architecture, Zod validation
+- **App**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS. One app serves the pages and the `/v1` REST API (route handlers), so it deploys unchanged to Vercel or Render
+- **Validation**: Zod 4 schemas shared between client and server
 - **Database**: MongoDB Atlas (Mongoose, CSFLE / field-level AES-256-GCM encryption)
 - **Jobs**: Agenda (MongoDB-backed background workers)
 - **Shared Core Engine**: Minor-unit actuarial financial engine, EMI amortization, Zod schemas (`@greenquote/shared`)
@@ -32,9 +32,8 @@ GreenQuote enables MNRE-empanelled rooftop solar installers and clean-energy con
 ```
 greenquote/
 ├── apps/
-│   ├── web/           # Next.js 14 web app: Homeowner quote, Installer pipeline, Lender portal, Admin console
-│   ├── api/           # Express REST API: Auth, Quotes, Prequal, Offers, KFS, Milestones, AI OCR
-│   └── worker/        # Agenda jobs, background queue processing
+│   ├── web/           # Next.js 15 full-stack app: pages + /v1 REST API (auth, quotes, prequal, KFS, milestones)
+│   └── worker/        # Agenda jobs, background queue processing (optional)
 ├── packages/
 │   ├── shared/        # Actuarial EMI engine, minor-unit formatting (₹), Zod validation schemas
 │   └── ui/            # Reusable React components & Tailwind tokens
@@ -48,21 +47,24 @@ greenquote/
 
 ```bash
 # Install dependencies across all monorepo workspaces
-npm install
+npm ci
 
-# Set up environment variables
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env
+# Set up environment variables (MongoDB URI + secrets)
+cp apps/web/.env.example apps/web/.env.local
 
-# Build shared package
-npm run build --workspace=@greenquote/shared
+# Start the app (pages + API) on http://localhost:3000.
+# An empty database is seeded with demo data on first request (DEMO_MODE=true).
+npm run dev
 
-# Seed realistic sample data (SunVolt Green Energy, PM Surya Ghar quotes, SBI/Tata Capital offers)
-npm run seed --workspace=@greenquote/api
+# Reset the demo data (SunVolt Green Energy, PM Surya Ghar quotes, SBI/Tata Capital offers)
+npm run seed
+```
 
-# Start development servers
-npm run dev:api    # API server on http://localhost:4000
-npm run dev:web    # Next.js web application on http://localhost:3000
+Deploying to Vercel or Render: see [../docs/DEPLOYMENT_GUIDE.md](../docs/DEPLOYMENT_GUIDE.md).
+
+```bash
+# Verify any running deployment end-to-end
+npm run test:smoke -- https://your-deployment-url
 ```
 
 ---

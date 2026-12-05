@@ -10,6 +10,10 @@ import { PrequalificationModel } from "../modules/prequal/prequal.model";
 import { OfferModel } from "../modules/offers/offer.model";
 import { MilestoneModel } from "../modules/milestones/milestone.model";
 import { AuditEventModel } from "../modules/admin/audit.model";
+import { LenderConfigModel } from "../modules/admin/lender-config.model";
+import { OtpChallengeModel } from "../modules/auth/otp.model";
+import { RefreshTokenModel } from "../modules/auth/refresh-token.model";
+import { EsignModel } from "../modules/esign/esign.model";
 import { encryptPii } from "../security/pii-vault";
 
 export async function seedDatabase(disconnectAfter = false) {
@@ -181,6 +185,21 @@ export async function seedDatabase(disconnectAfter = false) {
     status: "active",
   });
 
+  // Second Operations Officer (Vikram): approves rate-sheet changes proposed by Ayesha (four-eyes control)
+  await UserModel.create({
+    fullName: "Vikram Rao",
+    email: "vikram@greenquote.io",
+    passwordHash,
+    role: "operations",
+    mfaEnabled: false,
+    status: "active",
+  });
+
+  await LenderConfigModel.deleteMany({});
+  await OtpChallengeModel.deleteMany({});
+  await RefreshTokenModel.deleteMany({});
+  await EsignModel.deleteMany({});
+
   console.log("Seeding End-to-End Sample Quote & Loan Lifecycle...");
   await QuoteModel.deleteMany({});
   await PrequalificationModel.deleteMany({});
@@ -240,6 +259,22 @@ export async function seedDatabase(disconnectAfter = false) {
         ],
         estimatedSavings: { minAnnualMinor: 4200000, maxAnnualMinor: 6000000, assumptions: "Based on 3kW generating ~4,380 kWh/year at ₹8/unit" },
         exampleEmi: { ratePct: 7.00, termMonths: 60, downPaymentMinor: 2000000, emiMinor: 241500 },
+      },
+      {
+        tier: "best",
+        title: "Best: 5 kW Premium Solar + 5 kWh Lithium Battery Storage",
+        priceMinor: 38000000, // ₹3,80,000
+        lineItems: [
+          { type: "equipment", label: "Adani Solar 5 kW N-Type TOPCon ALMM Panels", amountMinor: 21000000 },
+          { type: "equipment", label: "Havells 5.12 kWh LiFePO4 Battery + Hybrid Inverter", amountMinor: 11000000 },
+          { type: "electrical", label: "Elevated GI Structure, Earthing & Surge Protection", amountMinor: 4500000 },
+          { type: "permits", label: "DISCOM Net-Metering & CEIG Approvals", amountMinor: 1500000 },
+        ],
+        incentives: [
+          { programmeId: "prog_surya_ghar_3kw", name: "PM Surya Ghar Muft Bijli Yojana Maximum Subsidy", amountMinor: 7800000, paid: "instant", conditions: "National Portal DBT scheme registered" },
+        ],
+        estimatedSavings: { minAnnualMinor: 7000000, maxAnnualMinor: 9500000, assumptions: "Based on 5kW generating ~7,300 kWh/year with battery backup at ₹8/unit" },
+        exampleEmi: { ratePct: 7.00, termMonths: 60, downPaymentMinor: 3800000, emiMinor: 451400 },
       },
     ],
   });
@@ -305,6 +340,7 @@ export async function seedDatabase(disconnectAfter = false) {
   console.log("- Contractor Owner: sanjay@apexhvac.com");
   console.log("- Contractor Advisor: rahul@apexhvac.com");
   console.log("- GreenQuote Operations: ayesha@greenquote.io");
+  console.log("- GreenQuote Operations (approver): vikram@greenquote.io");
   console.log("\nLive Demo URL: http://localhost:3000/quote/demo-token");
   console.log("Contractor Pipeline URL: http://localhost:3000/contractor/pipeline");
   console.log("Milestones URL: http://localhost:3000/contractor/milestones/" + sampleOffer._id.toString());

@@ -11,16 +11,14 @@ const ConfirmHomeownerSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const user = requireAuth(req);
+    const user = requireAuth(req, ["homeowner", "operations"]);
+    const validated = ConfirmHomeownerSchema.parse(await req.json());
     await connectDatabase();
-    const body = await req.json();
-    const validated = ConfirmHomeownerSchema.parse(body);
-    const homeownerId = user.userId;
     const ipAddress = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
 
     const milestone = await milestonesService.confirmHomeownerCompletion({
       milestoneId: validated.milestoneId,
-      homeownerId,
+      actor: user,
       ipAddress,
     });
 
