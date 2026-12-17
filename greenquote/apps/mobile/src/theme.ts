@@ -1,0 +1,18 @@
+export const COLORS = {
+  leaf: "#0F7A4F",
+  leafDark: "#0A5A3A",
+  leafLight: "#E6F4EE",
+  sun: "#E59A00",
+  sunDark: "#8F5F00",
+  sunLight: "#FEF6E4",
+  mist: "#F7F8F6",
+  ink: "#10231C",
+  inkSoft: "#41544D",
+  inkMuted: "#6A7A73",
+  line: "#DFE4E1",
+  white: "#FFFFFF",
+  danger: "#B91C1C",
+  dangerLight: "#FEF2F2",
+  amberLight: "#FFFBEB",
+  amberText: "#92400E",
+};

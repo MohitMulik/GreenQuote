@@ -161,7 +161,14 @@ export default function OperationsReviewQueuePage() {
   // True once lender settings come from the server (GET /v1/admin/lenders); actions then hit the real
   // four-eyes API, so a second officer must sign in to approve. Otherwise the tab runs on sample data.
   const [lendersLive, setLendersLive] = useState(false);
+  const [queueLive, setQueueLive] = useState(false);
+  const [incentivesLive, setIncentivesLive] = useState(false);
+  const [auditLive, setAuditLive] = useState(false);
   const [lenderBusy, setLenderBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [integrityHash, setIntegrityHash] = useState(
+    "a8f4b1e9c27d402b881ef0357c91adfe08b5e619c90472fba172909418bc25ef"
+  );
 
   const [dualAuthError, setDualAuthError] = useState<string | null>(null);
   const [dualAuthSuccess, setDualAuthSuccess] = useState<string | null>(null);
@@ -320,7 +327,7 @@ export default function OperationsReviewQueuePage() {
   ]);
 
   // Immutable Audit Trail (FR-1004)
-  const auditEvents = [
+  const [auditEvents, setAuditEvents] = useState([
     {
       id: "evt_1",
       timestamp: "2026-11-21 14:20:11 UTC",
@@ -349,7 +356,7 @@ export default function OperationsReviewQueuePage() {
       action: "HOMEOWNER_COMPLETION_CONFIRMED",
       details: "Milestone completion signed off. Panel serial numbers matched against the MNRE ALMM list.",
     },
-  ];
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -362,12 +369,136 @@ export default function OperationsReviewQueuePage() {
             setAuthenticatedOfficer({ userId: user.id, name: user.fullName ?? "Operations officer", role: "Operations officer" });
           }
         }
-        const lendersRes = await apiFetch("/v1/admin/lenders");
-        if (lendersRes.ok) {
+        const [lendersRes, queueRes, incentivesRes, auditRes] = await Promise.all([
+          apiFetch("/v1/admin/lenders"),
+          apiFetch("/v1/admin/review-queue"),
+          apiFetch("/v1/admin/incentives"),
+          apiFetch("/v1/admin/audit-log?limit=30"),
+        ]);
+
+        if (!cancelled && lendersRes.ok) {
           const { lenders: live } = (await lendersRes.json()) as { lenders: LenderConfig[] };
-          if (!cancelled && Array.isArray(live)) {
+          if (Array.isArray(live)) {
             setLenders(live);
             setLendersLive(true);
+          }
+        }
+
+        if (!cancelled && queueRes.ok) {
+          const queueData = (await queueRes.json()) as {
+            pendingContractors?: Array<{
+              _id: string;
+              legalName: string;
+              tradeName?: string;
+              ownerDetails?: { fullName?: string };
+              einHash?: string;
+              licenses?: Array<{ licenseNumber?: string; state?: string }>;
+              insurance?: { provider?: string; policyNumber?: string; coverageAmountMinor?: number };
+              status: string;
+            }>;
+            flaggedMilestones?: Array<{
+              _id: string;
+              loanId: string;
+              contractorName?: string;
+              homeownerId?: string;
+              updatedAt?: string;
+              amountMinor?: number;
+            }>;
+          };
+
+          if (Array.isArray(queueData.pendingContractors)) {
+            setContractors(
+              queueData.pendingContractors.map((c) => ({
+                id: c._id,
+                name: c.tradeName || c.legalName,
+                owner: c.ownerDetails?.fullName || "Primary Owner",
+                ein: c.einHash ? `${c.einHash.slice(0, 12)}…` : "Pending KYB",
+                license: c.licenses?.[0]?.licenseNumber
+                  ? `Licence #${c.licenses[0].licenseNumber} (${c.licenses[0].state || "IN"})`
+                  : "MNRE Empanelment submitted",
+                insurance: c.insurance?.provider
+                  ? `${c.insurance.provider} (${c.insurance.policyNumber || "Active"})`
+                  : "Public Liability Policy on file",
+                status: c.status,
+              }))
+            );
+          }
+          if (Array.isArray(queueData.flaggedMilestones)) {
+            setFraudItems(
+              queueData.flaggedMilestones.map((m) => ({
+                id: m._id,
+                contractor: m.contractorName || "Installer",
+                quoteId: m.loanId,
+                customer: m.homeownerId || "Homeowner",
+                flagType: "EQUIPMENT_MODEL_MISMATCH",
+                description: `Installed hardware evidence for loan ${m.loanId} (${formatCurrency(
+                  m.amountMinor || 0,
+                  "INR"
+                )}) could not be auto-matched to the quoted ALMM equipment.`,
+                severity: "High",
+                timestamp: m.updatedAt ? new Date(m.updatedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "Recent",
+                status: "under_review",
+              }))
+            );
+          }
+          setQueueLive(true);
+        }
+
+        if (!cancelled && incentivesRes.ok) {
+          const incData = (await incentivesRes.json()) as {
+            programs?: Array<{
+              _id: string;
+              name: string;
+              state: string;
+              utilityProvider?: string;
+              rules?: { equipmentCategories?: string[] };
+              amountStructure: { valueMinor: number; maxCapMinor?: number };
+              paymentTiming: string;
+              isActive: boolean;
+            }>;
+          };
+          if (Array.isArray(incData.programs)) {
+            setIncentivePrograms(
+              incData.programs.map((p) => ({
+                id: p._id,
+                name: p.name,
+                jurisdiction: p.state === "NATIONAL" ? "Central (MNRE)" : p.state,
+                technology: p.rules?.equipmentCategories?.join(", ") || "Rooftop Solar",
+                maxAmount: Math.round((p.amountStructure.maxCapMinor ?? p.amountStructure.valueMinor) / 100),
+                incomeLimit: p.utilityProvider || (p.paymentTiming === "instant" ? "Instant POS DBT" : "Post-install DISCOM"),
+                stackable: true,
+                status: p.isActive ? "active" : "paused",
+              }))
+            );
+            setIncentivesLive(true);
+          }
+        }
+
+        if (!cancelled && auditRes.ok) {
+          const auditData = (await auditRes.json()) as {
+            events?: Array<{
+              _id: string;
+              timestamp: string;
+              actor?: { userId?: string; role?: string };
+              action: string;
+              entityType: string;
+              entityId: string;
+              metadata?: Record<string, unknown>;
+            }>;
+          };
+          if (Array.isArray(auditData.events)) {
+            setAuditEvents(
+              auditData.events.map((e) => ({
+                id: e._id,
+                timestamp: e.timestamp ? new Date(e.timestamp).toISOString().replace("T", " ").slice(0, 19) + " UTC" : "",
+                actor: e.actor?.userId ? `${e.actor.userId} (${e.actor.role || "system"})` : e.actor?.role || "System",
+                action: e.action,
+                details: `${e.entityType}:${e.entityId}${
+                  e.metadata && Object.keys(e.metadata).length > 0 ? ` — ${JSON.stringify(e.metadata)}` : ""
+                }`,
+              }))
+            );
+            setAuditLive(true);
           }
         }
       } catch {
@@ -525,8 +656,8 @@ export default function OperationsReviewQueuePage() {
     setRejectionReason("");
   };
 
-  const handleDownloadDossier = () => {
-    const dossierData = {
+  const handleDownloadDossier = async () => {
+    let dossierData: unknown = {
       entityId: dossierSearchId,
       exportedAt: new Date().toISOString(),
       regulationsCovered: [
@@ -538,11 +669,26 @@ export default function OperationsReviewQueuePage() {
       ],
       tamperEvidentSeal: {
         algorithm: "SHA-256",
-        integrityHash: "a8f4b1e9c27d402b881ef0357c91adfe08b5e619c90472fba172909418bc25ef",
+        integrityHash,
         verified: true,
       },
       auditTrail: auditEvents,
     };
+
+    if (auditLive && dossierSearchId.trim()) {
+      try {
+        const res = await apiFetch(`/v1/admin/audit-log/${encodeURIComponent(dossierSearchId.trim())}/dossier`);
+        if (res.ok) {
+          const liveDossier = (await res.json()) as { integritySeal?: { hash?: string } };
+          if (liveDossier.integritySeal?.hash) {
+            setIntegrityHash(liveDossier.integritySeal.hash);
+          }
+          dossierData = liveDossier;
+        }
+      } catch {
+        // Fall back to visible audit events if offline
+      }
+    }
 
     const blob = new Blob([JSON.stringify(dossierData, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -552,6 +698,141 @@ export default function OperationsReviewQueuePage() {
     a.click();
     URL.revokeObjectURL(url);
     setDossierExported(true);
+  };
+
+  const handleResolveFraud = async (id: string, action: "approve" | "clarify") => {
+    if (queueLive) {
+      setActionBusy(true);
+      try {
+        const res = await apiFetch(`/v1/admin/milestones/${id}/resolve`, {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        });
+        if (!res.ok) {
+          setDualAuthError(await readApiError(res, "Could not update milestone review status."));
+          return;
+        }
+        setFraudItems((prev) => prev.filter((f) => f.id !== id));
+        setDualAuthError(null);
+        setDualAuthSuccess(
+          action === "approve" ? "Milestone flag cleared and logged to audit trail." : "Clarification hold recorded."
+        );
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+    setFraudItems((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleContractorDecision = async (id: string, status: "active" | "rejected") => {
+    if (queueLive) {
+      setActionBusy(true);
+      try {
+        const res = await apiFetch(`/v1/admin/contractors/${id}/status`, {
+          method: "PUT",
+          body: JSON.stringify({ status }),
+        });
+        if (!res.ok) {
+          setDualAuthError(await readApiError(res, "Could not update installer KYB status."));
+          return;
+        }
+        setContractors((prev) => prev.filter((c) => c.id !== id));
+        setDualAuthError(null);
+        setDualAuthSuccess(
+          status === "active" ? "Installer approved and activated." : "Installer application rejected."
+        );
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+    setContractors((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleToggleIncentive = async (prog: IncentiveProgram) => {
+    const nextStatus = prog.status === "active" ? "paused" : "active";
+    if (incentivesLive) {
+      setActionBusy(true);
+      try {
+        const res = await apiFetch(`/v1/admin/incentives/${prog.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ isActive: nextStatus === "active" }),
+        });
+        if (!res.ok) {
+          setDualAuthError(await readApiError(res, "Could not update subsidy scheme status."));
+          return;
+        }
+      } finally {
+        setActionBusy(false);
+      }
+    }
+    setIncentivePrograms((prev) => prev.map((p) => (p.id === prog.id ? { ...p, status: nextStatus } : p)));
+  };
+
+  const handleCreateIncentive = async () => {
+    if (!newProgramName.trim()) return;
+    if (incentivesLive) {
+      setActionBusy(true);
+      try {
+        const res = await apiFetch("/v1/admin/incentives", {
+          method: "POST",
+          body: JSON.stringify({
+            name: newProgramName.trim(),
+            authorityType: newProgramState.toUpperCase() === "NATIONAL" ? "federal" : "state",
+            state: newProgramState.trim().toUpperCase(),
+            rules: { equipmentCategories: ["solar_panel", "solar_pv", "inverter"] },
+            amountStructure: {
+              type: "fixed",
+              valueMinor: Math.round(newProgramAmount * 100),
+              maxCapMinor: Math.round(newProgramAmount * 100),
+            },
+            paymentTiming: "instant",
+            isActive: true,
+          }),
+        });
+        if (!res.ok) {
+          setDualAuthError(await readApiError(res, "Could not create subsidy scheme."));
+          return;
+        }
+        const data = (await res.json()) as { program?: { _id: string } };
+        setIncentivePrograms((prev) => [
+          ...prev,
+          {
+            id: data.program?._id ?? `inc_${Date.now()}`,
+            name: newProgramName.trim(),
+            jurisdiction: newProgramState.trim().toUpperCase(),
+            technology: newProgramTech,
+            maxAmount: newProgramAmount,
+            incomeLimit: "Instant POS DBT",
+            stackable: true,
+            status: "active",
+          },
+        ]);
+        setNewProgramModal(false);
+        setNewProgramName("");
+        setDualAuthSuccess("Subsidy scheme saved.");
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+
+    setIncentivePrograms([
+      ...incentivePrograms,
+      {
+        id: `inc_${Date.now()}`,
+        name: newProgramName,
+        jurisdiction: newProgramState,
+        technology: newProgramTech,
+        maxAmount: newProgramAmount,
+        incomeLimit: "Standard Residential",
+        stackable: true,
+        status: "active",
+      },
+    ]);
+    setNewProgramModal(false);
+    setNewProgramName("");
   };
 
   const pendingLenderChanges = lenders.filter((l) => l.pendingChange).length;
@@ -595,9 +876,11 @@ export default function OperationsReviewQueuePage() {
       <p className="flex items-start gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink-soft">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
         <span>
-          {lendersLive
-            ? "Lender settings are live: proposals and approvals are saved and need two different officers. The other tabs show sample data."
-            : "Sample data. Sign in as an operations officer to load live lender settings; actions on sample data aren't saved."}
+          {lendersLive && queueLive && incentivesLive && auditLive
+            ? "Connected to live operations database: fraud flags, installer KYB, lender four-eyes governance, subsidy schemes, and audit records are saved in real time."
+            : lendersLive
+              ? "Lender settings are live: proposals and approvals are saved and need two different officers."
+              : "Sample data. Sign in as an operations officer to load live operations data."}
         </span>
       </p>
 
@@ -719,14 +1002,16 @@ export default function OperationsReviewQueuePage() {
                 <div className="flex flex-col gap-2 sm:flex-row md:shrink-0">
                   <button
                     type="button"
-                    onClick={() => setFraudItems(fraudItems.filter((f) => f.id !== item.id))}
+                    disabled={actionBusy}
+                    onClick={() => void handleResolveFraud(item.id, "clarify")}
                     className={btnSecondary}
                   >
                     Ask installer to clarify
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFraudItems(fraudItems.filter((f) => f.id !== item.id))}
+                    disabled={actionBusy}
+                    onClick={() => void handleResolveFraud(item.id, "approve")}
                     className={btnPrimary}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden />
@@ -775,7 +1060,8 @@ export default function OperationsReviewQueuePage() {
                 <div className="grid grid-cols-2 gap-2 sm:flex md:shrink-0">
                   <button
                     type="button"
-                    onClick={() => setContractors(contractors.filter((item) => item.id !== c.id))}
+                    disabled={actionBusy}
+                    onClick={() => void handleContractorDecision(c.id, "rejected")}
                     className={btnDanger}
                   >
                     <XCircle className="h-4 w-4" aria-hidden />
@@ -783,7 +1069,8 @@ export default function OperationsReviewQueuePage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setContractors(contractors.filter((item) => item.id !== c.id))}
+                    disabled={actionBusy}
+                    onClick={() => void handleContractorDecision(c.id, "active")}
                     className={btnPrimary}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden />
@@ -1116,13 +1403,8 @@ export default function OperationsReviewQueuePage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() =>
-                      setIncentivePrograms((prev) =>
-                        prev.map((p) =>
-                          p.id === prog.id ? { ...p, status: p.status === "active" ? "paused" : "active" } : p
-                        )
-                      )
-                    }
+                    disabled={actionBusy}
+                    onClick={() => void handleToggleIncentive(prog)}
                     className={btnSecondary}
                   >
                     {prog.status === "active" ? "Pause" : "Resume"}
@@ -1193,26 +1475,8 @@ export default function OperationsReviewQueuePage() {
                 </button>
                 <button
                   type="button"
-                  disabled={!newProgramName.trim()}
-                  onClick={() => {
-                    if (newProgramName) {
-                      setIncentivePrograms([
-                        ...incentivePrograms,
-                        {
-                          id: `inc_${Date.now()}`,
-                          name: newProgramName,
-                          jurisdiction: newProgramState,
-                          technology: newProgramTech,
-                          maxAmount: newProgramAmount,
-                          incomeLimit: "Standard Residential",
-                          stackable: true,
-                          status: "active",
-                        },
-                      ]);
-                      setNewProgramModal(false);
-                      setNewProgramName("");
-                    }
-                  }}
+                  disabled={!newProgramName.trim() || actionBusy}
+                  onClick={() => void handleCreateIncentive()}
                   className={btnPrimary}
                 >
                   Save scheme
@@ -1265,7 +1529,7 @@ export default function OperationsReviewQueuePage() {
                 SHA-256 seal verified
               </p>
               <p className="break-all font-mono text-[11px] text-purple-800">
-                a8f4b1e9c27d402b881ef0357c91adfe08b5e619c90472fba172909418bc25ef
+                {integrityHash}
               </p>
             </div>
 

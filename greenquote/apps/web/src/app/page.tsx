@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Building2, Home as HomeIcon, Landmark, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { InstallAppButton } from "@/components/install-app-button";
 
 const roles = [
   {
@@ -109,6 +110,9 @@ export default function Home() {
             <Link href="/lender/dashboard" className="hidden h-10 items-center rounded-xl px-3 text-sm font-semibold text-ink-soft hover:bg-mist md:inline-flex">
               For lenders
             </Link>
+            <span className="hidden sm:inline-flex">
+              <InstallAppButton variant="header" />
+            </span>
             <Link
               href="/contractor/login"
               className="inline-flex h-10 items-center rounded-xl bg-ink px-4 text-sm font-semibold text-white hover:bg-ink-soft"
@@ -129,7 +133,7 @@ export default function Home() {
               Installers send Good / Better / Best quotes in rupees with the PM Surya Ghar subsidy deducted upfront.
               Homeowners verify by OTP, compare bank offers with a soft credit check, and e-sign from their phone.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Link
                 href="/quote/demo-token"
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-leaf px-6 text-base font-semibold text-white hover:bg-leaf-dark"
@@ -143,6 +147,7 @@ export default function Home() {
               >
                 Build a quote
               </Link>
+              <InstallAppButton variant="hero" />
             </div>
             <p className="mt-5 text-sm text-ink-muted">
               No dealer fee: the cash price and the financed price are always the same.

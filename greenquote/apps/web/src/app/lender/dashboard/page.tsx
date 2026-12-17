@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   TrendingUp,
   ShieldCheck,
@@ -17,6 +17,7 @@ import {
   Plus,
 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
+import { apiFetch, readApiError } from "@/lib/api";
 
 interface RateTier {
   id: string;
@@ -30,6 +31,7 @@ interface RateTier {
 }
 
 interface MilestonePayout {
+  id?: string;
   loanId: string;
   homeownerName: string;
   contractorName: string;
@@ -41,6 +43,16 @@ interface MilestonePayout {
   homeownerConfirmed: boolean;
   permitUploaded: boolean;
   status: "pending_lender_review" | "funded" | "blocked_by_rescission";
+}
+
+interface SettlementBatch {
+  batchId: string;
+  settlementDate: string;
+  totalDisbursedMinor: number;
+  loanCount: number;
+  achTraceRange: string;
+  status: string;
+  clearingHouse: string;
 }
 
 type TabId = "rates" | "milestones" | "reconciliation";
@@ -65,9 +77,15 @@ export default function LenderDashboardPage() {
   const [selectedLender, setSelectedLender] = useState<string>("lnd_sbi");
   const [activeTab, setActiveTab] = useState<TabId>("milestones");
   const [rateChangeRequested, setRateChangeRequested] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [capitalDeployedMinor, setCapitalDeployedMinor] = useState(1842000000);
+  const [weightedAvgAprPct, setWeightedAvgAprPct] = useState(7.24);
 
-  // Funding Reconciliation Batches (FR-804) — sample data
-  const settlementBatches = [
+  // Funding Reconciliation Batches (FR-804) — sample data fallback
+  const [settlementBatches, setSettlementBatches] = useState<SettlementBatch[]>([
     {
       batchId: "BTH-2026-1121",
       settlementDate: "2026-11-21 17:00 IST",
@@ -95,7 +113,7 @@ export default function LenderDashboardPage() {
       status: "balanced_matched",
       clearingHouse: "NPCI / eNACH",
     },
-  ];
+  ]);
 
   // Sample Rate Tiers
   const [rateTiers, setRateTiers] = useState<RateTier[]>([
@@ -131,7 +149,6 @@ export default function LenderDashboardPage() {
     },
   ]);
 
-  // Sample Milestone Payouts
   const [milestones, setMilestones] = useState<MilestonePayout[]>([
     {
       loanId: "LN-8921-UP",
@@ -174,19 +191,76 @@ export default function LenderDashboardPage() {
     },
   ]);
 
-  const handleApprovePayout = (loanId: string) => {
-    setMilestones((prev) =>
-      prev.map((m) => {
-        if (m.loanId === loanId) {
-          if (m.coolingOffStatus === "ACTIVE") {
-            // CMP-07 / FR-805: no disbursement during the cooling-off period
-            alert("Payout blocked: the borrower's 3-day cooling-off period is still running.");
-            return m;
-          }
-          return { ...m, status: "funded" };
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(`/v1/lender/dashboard?lenderId=${encodeURIComponent(selectedLender)}`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          kpis?: { capitalDeployedMinor: number; weightedAvgAprPct: number };
+          rateTiers?: RateTier[];
+          milestones?: MilestonePayout[];
+          settlementBatches?: SettlementBatch[];
+        };
+        if (cancelled) return;
+        if (data.kpis) {
+          setCapitalDeployedMinor(data.kpis.capitalDeployedMinor);
+          setWeightedAvgAprPct(data.kpis.weightedAvgAprPct);
         }
-        return m;
-      })
+        if (Array.isArray(data.rateTiers)) {
+          setRateTiers(data.rateTiers);
+          setRateChangeRequested(data.rateTiers.some((t) => t.status === "pending_peer_approval"));
+        }
+        if (Array.isArray(data.milestones)) {
+          setMilestones(data.milestones);
+        }
+        if (Array.isArray(data.settlementBatches)) {
+          setSettlementBatches(data.settlementBatches);
+        }
+        setLiveConnected(true);
+      } catch {
+        // Offline or not signed in as lender/operations: keep sample data.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLender]);
+
+  const handleApprovePayout = async (item: MilestonePayout) => {
+    setActionError(null);
+    setActionSuccess(null);
+
+    if (item.coolingOffStatus === "ACTIVE") {
+      setActionError("Payout blocked: the borrower's 3-day cooling-off period is still running.");
+      return;
+    }
+
+    if (liveConnected && item.id) {
+      setBusyId(item.loanId);
+      try {
+        const res = await apiFetch(`/v1/lender/milestones/${item.id}/fund`, {
+          method: "POST",
+          body: "{}",
+        });
+        if (!res.ok) {
+          setActionError(await readApiError(res, "Could not release milestone payout."));
+          return;
+        }
+        setMilestones((prev) =>
+          prev.map((m) => (m.loanId === item.loanId ? { ...m, status: "funded" } : m))
+        );
+        setCapitalDeployedMinor((prev) => prev + item.disbursementAmountCents);
+        setActionSuccess(`Payout released for loan ${item.loanId} and recorded in the audit log.`);
+      } finally {
+        setBusyId(null);
+      }
+      return;
+    }
+
+    setMilestones((prev) =>
+      prev.map((m) => (m.loanId === item.loanId ? { ...m, status: "funded" } : m))
     );
   };
 
@@ -247,14 +321,14 @@ export default function LenderDashboardPage() {
     ) : (
       <button
         type="button"
-        onClick={() => handleApprovePayout(item.loanId)}
-        disabled={item.coolingOffStatus === "ACTIVE"}
+        onClick={() => void handleApprovePayout(item)}
+        disabled={item.coolingOffStatus === "ACTIVE" || busyId === item.loanId}
         className={`inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition-colors ${
           fullWidth ? "w-full" : ""
         } ${
           item.coolingOffStatus === "ACTIVE"
             ? "cursor-not-allowed bg-mist text-ink-muted ring-1 ring-line"
-            : "bg-leaf text-white shadow-sm hover:bg-leaf-dark"
+            : "bg-leaf text-white shadow-sm hover:bg-leaf-dark disabled:opacity-60"
         }`}
       >
         {item.coolingOffStatus === "ACTIVE" ? (
@@ -325,8 +399,23 @@ export default function LenderDashboardPage() {
 
         <p className="flex items-start gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink-soft">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-          <span>Sample loans and settlements. This page isn&apos;t connected to the server yet, so actions here aren&apos;t saved.</span>
+          <span>
+            {liveConnected
+              ? "Connected to live lender data. Milestone payouts enforce the 3-day cooling-off lock and record an audit trail."
+              : "Sample loans and settlements. Sign in as a lender or operations officer to manage live payouts."}
+          </span>
         </p>
+
+        {actionError && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {actionError}
+          </p>
+        )}
+        {actionSuccess && (
+          <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {actionSuccess}
+          </p>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -336,7 +425,9 @@ export default function LenderDashboardPage() {
             <span>Capital deployed</span>
             <IndianRupee className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
           </div>
-          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">₹18.42 Cr</p>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">
+            {liveConnected ? formatCurrency(capitalDeployedMinor, "INR") : "₹18.42 Cr"}
+          </p>
           <p className="mt-1 text-xs font-semibold text-emerald-700 tabular">+14.8% clean energy loans</p>
         </div>
 
@@ -345,7 +436,7 @@ export default function LenderDashboardPage() {
             <span>Weighted average APR</span>
             <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" aria-hidden />
           </div>
-          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">7.24%</p>
+          <p className="font-display text-xl font-semibold sm:text-2xl text-ink tabular">{weightedAvgAprPct}%</p>
           <p className="mt-1 text-xs text-ink-muted">Reducing-balance basis</p>
         </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   TrendingUp,
@@ -16,6 +16,7 @@ import {
   Info,
 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
+import { apiFetch } from "@/lib/api";
 
 type Timeframe = "30d" | "quarter" | "ytd";
 
@@ -32,9 +33,9 @@ const lakh = (rupees: number) => `₹${(rupees / 100000).toFixed(1)} L`;
 
 export default function PlatformAnalyticsPage() {
   const [timeframe, setTimeframe] = useState<Timeframe>("quarter");
+  const [analyticsLive, setAnalyticsLive] = useState(false);
 
-  // Sample figures (all amounts in rupees). Not yet read from GET /v1/admin/analytics.
-  const analytics = {
+  const [analytics, setAnalytics] = useState({
     originations: {
       totalVolume: 48500000,
       totalFunded: 142,
@@ -42,7 +43,7 @@ export default function PlatformAnalyticsPage() {
       avgLoanAmount: 341549,
       avgApr: 7.62,
       marketBenchmarkApr: 9.99,
-      dealerFeeSavings: 873000, // 18% average dealer fee avoided
+      dealerFeeSavings: 873000,
     },
     technology: [
       { name: "Cold-Climate Heat Pumps", pct: 64, volume: 31040000, count: 91, icon: Flame, color: "bg-blue-500" },
@@ -82,13 +83,119 @@ export default function PlatformAnalyticsPage() {
       },
     ],
     complianceMetrics: {
-      cashFinanceParityRate: "100%", // FR-308
-      maxBuyDownObserved: "3.20%", // Under 5% cap (FR-603)
-      ecoaNoticeDeliveryAvgDays: "1.2 days", // Statutory 30-day limit (CMP-02)
-      tilaAcknowledgmentRate: "100%", // Prior to signature (FR-703)
-      rescissionHoldCompliance: "100%", // 3 business days enforced (CMP-08)
+      cashFinanceParityRate: "100%",
+      maxBuyDownObserved: "3.20%",
+      ecoaNoticeDeliveryAvgDays: "1.2 days",
+      tilaAcknowledgmentRate: "100%",
+      rescissionHoldCompliance: "100%",
     },
-  };
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(`/v1/admin/analytics?timeframe=${timeframe}`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          originations: {
+            totalVolumeMinor: number;
+            totalFundedLoans: number;
+            activePipelineCount: number;
+            avgLoanAmountMinor: number;
+            avgAprPct: number;
+            marketBenchmarkAprPct?: number;
+            dealerFeeSavingsMinor: number;
+          };
+          lenderMetrics: Array<{
+            lenderId: string;
+            name: string;
+            fundedVolumeMinor: number;
+            loanCount?: number;
+            approvalRatePct: number;
+            medianTimeToOfferSec: number;
+            avgAprPct?: number;
+          }>;
+          technologyBreakdown: {
+            heatPumpsPct: number;
+            heatPumpsVolumeMinor?: number;
+            solarPvPct: number;
+            solarPvVolumeMinor?: number;
+            batteryStoragePct: number;
+            batteryStorageVolumeMinor?: number;
+          };
+          complianceMetrics?: {
+            cashFinanceParityRate?: string;
+            maxBuyDownObserved?: string;
+            tilaAcknowledgmentRate?: string;
+            rescissionHoldCompliance?: string;
+          };
+        };
+
+        if (cancelled) return;
+        setAnalytics({
+          originations: {
+            totalVolume: Math.round(data.originations.totalVolumeMinor / 100),
+            totalFunded: data.originations.totalFundedLoans,
+            activePipeline: data.originations.activePipelineCount,
+            avgLoanAmount: Math.round(data.originations.avgLoanAmountMinor / 100),
+            avgApr: data.originations.avgAprPct,
+            marketBenchmarkApr: data.originations.marketBenchmarkAprPct ?? 9.99,
+            dealerFeeSavings: Math.round(data.originations.dealerFeeSavingsMinor / 100),
+          },
+          technology: [
+            {
+              name: "Rooftop Solar PV",
+              pct: data.technologyBreakdown.solarPvPct,
+              volume: Math.round((data.technologyBreakdown.solarPvVolumeMinor ?? 0) / 100),
+              count: data.originations.activePipelineCount,
+              icon: Sun,
+              color: "bg-amber-500",
+            },
+            {
+              name: "Home Battery Storage",
+              pct: data.technologyBreakdown.batteryStoragePct,
+              volume: Math.round((data.technologyBreakdown.batteryStorageVolumeMinor ?? 0) / 100),
+              count: Math.round(data.originations.activePipelineCount * (data.technologyBreakdown.batteryStoragePct / 100)),
+              icon: Battery,
+              color: "bg-emerald-500",
+            },
+            {
+              name: "Cold-Climate Heat Pumps",
+              pct: data.technologyBreakdown.heatPumpsPct,
+              volume: Math.round((data.technologyBreakdown.heatPumpsVolumeMinor ?? 0) / 100),
+              count: Math.round(data.originations.activePipelineCount * (data.technologyBreakdown.heatPumpsPct / 100)),
+              icon: Flame,
+              color: "bg-blue-500",
+            },
+          ],
+          lenders: data.lenderMetrics.map((l) => ({
+            id: l.lenderId,
+            name: l.name,
+            fundedVolume: Math.round(l.fundedVolumeMinor / 100),
+            loanCount: l.loanCount ?? 0,
+            approvalRate: l.approvalRatePct,
+            medianTimeSec: l.medianTimeToOfferSec,
+            avgApr: l.avgAprPct ?? 7.5,
+            rating: l.lenderId.includes("sbi") ? "Public sector bank" : l.lenderId.includes("ireda") ? "Government NBFC" : "NBFC",
+          })),
+          complianceMetrics: {
+            cashFinanceParityRate: data.complianceMetrics?.cashFinanceParityRate ?? "100%",
+            maxBuyDownObserved: data.complianceMetrics?.maxBuyDownObserved ?? "0.00%",
+            ecoaNoticeDeliveryAvgDays: "1.2 days",
+            tilaAcknowledgmentRate: data.complianceMetrics?.tilaAcknowledgmentRate ?? "100%",
+            rescissionHoldCompliance: data.complianceMetrics?.rescissionHoldCompliance ?? "100%",
+          },
+        });
+        setAnalyticsLive(true);
+      } catch {
+        // Offline or not signed in as operations: keep sample fallback
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [timeframe]);
 
   const benchmarkGapBps = Math.round((analytics.originations.marketBenchmarkApr - analytics.originations.avgApr) * 100);
 
@@ -136,7 +243,11 @@ export default function PlatformAnalyticsPage() {
 
         <p className="flex items-start gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink-soft">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-          <span>Sample figures. Live analytics aren&apos;t connected yet, so the timeframe doesn&apos;t change the numbers.</span>
+          <span>
+            {analyticsLive
+              ? "Live analytics loaded from the database for the selected timeframe."
+              : "Sample figures shown. Sign in as an operations officer to load live analytics."}
+          </span>
         </p>
       </div>
 

@@ -15,7 +15,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ mfaRequired: true, mfaToken: result.mfaToken });
     }
 
-    const response = NextResponse.json({ success: true, mfaRequired: false, user: result.user });
+    const isMobile = req.headers.get("x-client") === "mobile";
+    const response = NextResponse.json({
+      success: true,
+      mfaRequired: false,
+      user: result.user,
+      ...(isMobile ? { accessToken: result.accessToken } : {}),
+    });
     setAuthCookies(response, result.accessToken, result.refreshToken);
     return response;
   } catch (err) {

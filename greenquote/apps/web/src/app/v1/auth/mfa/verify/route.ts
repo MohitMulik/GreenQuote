@@ -11,7 +11,12 @@ export async function POST(req: NextRequest) {
     await connectDb();
 
     const result = await authService.verifyMfa(mfaToken, code);
-    const response = NextResponse.json({ success: true, user: result.user });
+    const isMobile = req.headers.get("x-client") === "mobile";
+    const response = NextResponse.json({
+      success: true,
+      user: result.user,
+      ...(isMobile ? { accessToken: result.accessToken } : {}),
+    });
     setAuthCookies(response, result.accessToken, result.refreshToken);
     return response;
   } catch (err) {

@@ -195,6 +195,16 @@ export async function seedDatabase(disconnectAfter = false) {
     status: "active",
   });
 
+  // Partner Lender User (SBI Green Energy Desk)
+  await UserModel.create({
+    fullName: "Meera Iyer",
+    email: "lender@sbi.co.in",
+    passwordHash,
+    role: "lender_user",
+    mfaEnabled: false,
+    status: "active",
+  });
+
   await LenderConfigModel.deleteMany({});
   await OtpChallengeModel.deleteMany({});
   await RefreshTokenModel.deleteMany({});

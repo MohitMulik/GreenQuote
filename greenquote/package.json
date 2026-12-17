@@ -17,10 +17,13 @@
     "test:smoke": "node scripts/smoke-test.mjs",
     "seed": "npm run build -w @greenquote/shared && npm run seed -w @greenquote/web",
     "pretypecheck": "npm run build -w @greenquote/shared",
-    "typecheck": "npm run typecheck -w @greenquote/web && npm run typecheck -w @greenquote/ui",
+    "typecheck": "npm run typecheck -w @greenquote/web && npm run typecheck -w @greenquote/ui && npm run typecheck -w @greenquote/mobile",
     "clean": "npm run clean --workspaces --if-present"
   },
   "engines": {
     "node": ">=20.9.0"
+  },
+  "dependencies": {
+    "greenquote-root": "file:.."
   }
 }

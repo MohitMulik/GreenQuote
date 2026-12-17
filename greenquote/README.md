@@ -33,6 +33,7 @@ GreenQuote enables MNRE-empanelled rooftop solar installers and clean-energy con
 greenquote/
 ├── apps/
 │   ├── web/           # Next.js 15 full-stack app: pages + /v1 REST API (auth, quotes, prequal, KFS, milestones)
+│   ├── mobile/        # Expo / React Native mobile app for installers, homeowners, lenders & operations
 │   └── worker/        # Agenda jobs, background queue processing (optional)
 ├── packages/
 │   ├── shared/        # Actuarial EMI engine, minor-unit formatting (₹), Zod validation schemas

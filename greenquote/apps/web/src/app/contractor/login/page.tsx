@@ -11,6 +11,7 @@ const DEMO_PASSWORD = "Password123!";
 const DEMO_ACCOUNTS = [
   { role: "Installer owner", name: "Sanjay Patel", email: "sanjay@apexhvac.com" },
   { role: "Sales advisor", name: "Rahul Sharma", email: "rahul@apexhvac.com" },
+  { role: "Lender officer", name: "Meera Iyer", email: "lender@sbi.co.in" },
   { role: "Operations", name: "Ayesha Khan", email: "ayesha@greenquote.io" },
   { role: "Operations approver", name: "Vikram Rao", email: "vikram@greenquote.io" },
 ];

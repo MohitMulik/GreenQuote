@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useState, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
 import { FileText, UploadCloud, CheckCircle2, AlertTriangle, ArrowRight, Check, Loader2 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
+import { apiFetch, readApiError } from "@/lib/api";
 
 interface ExtractedItem {
   id: string;
@@ -27,10 +28,12 @@ function capitalize(value: string): string {
 }
 
 export default function AiQuoteImportPage() {
+  const router = useRouter();
   const [fileUploaded, setFileUploaded] = useState(false);
+  const [sourceFilename, setSourceFilename] = useState("scan_noida_solar_quote.pdf");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [currency, setCurrency] = useState<"INR">("INR");
-  const [humanReviewPassed, setHumanReviewPassed] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [currency, setCurrency] = useState<"INR" | "USD">("INR");
 
   const [extractedData, setExtractedData] = useState<{
     customerName: string;
@@ -118,25 +121,104 @@ export default function AiQuoteImportPage() {
     ],
   });
 
-  const handleSimulatedUpload = () => {
+  const runAiParse = async (filename: string, rawText?: string) => {
     setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
+    setParseError(null);
+    setSourceFilename(filename);
+
+    try {
+      const res = await apiFetch("/v1/ai/parse-quote", {
+        method: "POST",
+        body: JSON.stringify({ filename, rawText }),
+      });
+
+      if (!res.ok) {
+        setParseError(await readApiError(res, "Could not parse the quote document."));
+        return;
+      }
+
+      const payload = (await res.json()) as {
+        data?: {
+          currency?: "INR" | "USD";
+          homeownerName?: string;
+          propertyAddress?: string;
+          options?: Array<{
+            tier: string;
+            title: string;
+            priceMinor: number;
+            lineItems: Array<{
+              id: string;
+              type: string;
+              label: string;
+              amountMinor: number;
+              confidence: number;
+              flagged: boolean;
+            }>;
+          }>;
+        };
+      };
+
+      if (payload.data?.options && payload.data.options.length > 0) {
+        setCurrency(payload.data.currency ?? "INR");
+        setExtractedData({
+          customerName: payload.data.homeownerName || "Rajesh Kumar Sharma",
+          address: payload.data.propertyAddress || "B-42, Sector 62, Noida, Uttar Pradesh 201309",
+          options: payload.data.options.map((opt) => ({
+            tier: opt.tier,
+            title: opt.title,
+            price: Math.round(opt.priceMinor / 100),
+            items: opt.lineItems.map((item) => ({
+              id: item.id,
+              type: item.type,
+              label: item.label,
+              amount: Math.round(item.amountMinor / 100),
+              confidence: item.confidence,
+              flagged: item.flagged,
+            })),
+          })),
+        });
+      }
       setFileUploaded(true);
-    }, 1200);
+    } catch {
+      setParseError("Could not reach the quote parser API. Please check your connection.");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    let rawText: string | undefined;
+    if (file.type.startsWith("text/") || file.name.endsWith(".txt") || file.name.endsWith(".csv")) {
+      rawText = await file.text();
+    }
+    await runAiParse(file.name, rawText);
   };
 
   const verifyItem = (tierIdx: number, itemId: string) => {
-    setExtractedData((prev) => {
-      const copy = { ...prev };
-      const tier = copy.options[tierIdx];
-      if (tier) {
-        tier.items = tier.items.map((item) =>
-          item.id === itemId ? { ...item, flagged: false, confidence: 1.0 } : item
-        );
-      }
-      return copy;
-    });
+    setExtractedData((prev) => ({
+      ...prev,
+      options: prev.options.map((opt, idx) =>
+        idx !== tierIdx
+          ? opt
+          : {
+              ...opt,
+              items: opt.items.map((item) =>
+                item.id === itemId ? { ...item, flagged: false, confidence: 1.0 } : item
+              ),
+            }
+      ),
+    }));
+  };
+
+  const handleTransferToBuilder = () => {
+    try {
+      sessionStorage.setItem("gq_imported_quote", JSON.stringify(extractedData));
+    } catch {
+      // Ignore storage errors if private mode blocks sessionStorage
+    }
+    router.push("/contractor/quote/new?imported=1");
   };
 
   const hasUnresolvedFlags = extractedData.options.some((opt) =>
@@ -169,25 +251,45 @@ export default function AiQuoteImportPage() {
               Best options.
             </p>
             <p className="mx-auto mb-6 max-w-md text-xs text-ink-muted">
-              Uploading your own file isn&apos;t available yet. Try it with a sample quote.
+              Upload a quote file (PDF, TXT, PNG, JPG) or test with our sample solar proposal.
             </p>
 
-            <button
-              type="button"
-              onClick={handleSimulatedUpload}
-              disabled={isProcessing}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 font-semibold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:opacity-60 sm:w-auto sm:px-6"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Reading the quote…
-                </>
-              ) : (
-                <>
-                  <FileText className="h-4 w-4" aria-hidden /> Load a sample solar quote (PDF)
-                </>
-              )}
-            </button>
+            {parseError && (
+              <p role="alert" className="mx-auto mb-4 max-w-md rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {parseError}
+              </p>
+            )}
+
+            <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <label className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-white px-4 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 sm:w-auto sm:px-5">
+                <UploadCloud className="h-4 w-4" aria-hidden />
+                Upload quote file
+                <input
+                  type="file"
+                  accept=".pdf,.txt,.csv,.png,.jpg,.jpeg"
+                  onChange={(e) => void handleFileChange(e)}
+                  disabled={isProcessing}
+                  className="sr-only"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void runAiParse("scan_noida_solar_quote.pdf")}
+                disabled={isProcessing}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:opacity-60 sm:w-auto sm:px-6"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Reading the quote…
+                  </>
+                ) : (
+                  <>
+                    <FileText className="h-4 w-4" aria-hidden /> Load a sample solar quote (PDF)
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -228,12 +330,13 @@ export default function AiQuoteImportPage() {
                 Continue to quote builder <ArrowRight className="h-4 w-4" aria-hidden />
               </span>
             ) : (
-              <Link
-                href="/contractor/quote/new"
+              <button
+                type="button"
+                onClick={handleTransferToBuilder}
                 className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow transition-colors hover:bg-emerald-700 sm:w-auto"
               >
                 Continue to quote builder <ArrowRight className="h-4 w-4" aria-hidden />
-              </Link>
+              </button>
             )}
           </div>
 
@@ -249,7 +352,7 @@ export default function AiQuoteImportPage() {
                   <FileText className="h-4 w-4 text-ink-muted" aria-hidden /> Scanned quote
                 </h2>
                 <span className="min-w-0 break-all rounded bg-mist px-2 py-0.5 font-mono text-xs text-ink-soft">
-                  scan_noida_solar_quote.pdf
+                  {sourceFilename}
                 </span>
               </div>
 

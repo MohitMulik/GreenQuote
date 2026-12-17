@@ -11,7 +11,12 @@ export async function POST(req: NextRequest) {
     await connectDb();
 
     const result = await otpService.verifyQuoteOtp(quoteToken, code);
-    const response = NextResponse.json({ verified: true, quoteId: result.quoteId });
+    const isMobile = req.headers.get("x-client") === "mobile";
+    const response = NextResponse.json({
+      verified: true,
+      quoteId: result.quoteId,
+      ...(isMobile ? { accessToken: result.accessToken } : {}),
+    });
     setAccessCookie(response, result.accessToken);
     return response;
   } catch (err) {

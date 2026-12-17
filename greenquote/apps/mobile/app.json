@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "GreenQuote",
+    "slug": "greenquote",
+    "scheme": "greenquote",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.greenquote.app"
+    },
+    "android": {
+      "package": "in.greenquote.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F7A4F"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}

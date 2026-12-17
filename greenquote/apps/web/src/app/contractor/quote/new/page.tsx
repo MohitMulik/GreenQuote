@@ -169,6 +169,50 @@ export default function QuoteBuilderPage() {
     },
   });
 
+  // Load imported options if coming from /contractor/quote/import
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("imported") !== "1") return;
+      const raw = sessionStorage.getItem("gq_imported_quote");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        customerName?: string;
+        address?: string;
+        options?: Array<{
+          tier: string;
+          title: string;
+          items: Array<{ id: string; type: LineItem["type"]; label: string; amount: number }>;
+        }>;
+      };
+      if (parsed.customerName) setCustomerName(parsed.customerName);
+      if (parsed.address) setPropertyAddress(parsed.address);
+      if (Array.isArray(parsed.options) && parsed.options.length > 0) {
+        setTiers((prev) => {
+          const next = { ...prev };
+          for (const opt of parsed.options!) {
+            if (opt.tier === "good" || opt.tier === "better" || opt.tier === "best") {
+              next[opt.tier] = {
+                ...next[opt.tier],
+                title: opt.title,
+                items: opt.items.map((it) => ({
+                  id: it.id,
+                  type: it.type || "equipment",
+                  label: it.label,
+                  amount: it.amount,
+                })),
+              };
+            }
+          }
+          return next;
+        });
+      }
+      sessionStorage.removeItem("gq_imported_quote");
+    } catch {
+      // Ignore malformed import payload
+    }
+  }, []);
+
   // Modals: Escape closes, and the page behind doesn't scroll while one is open.
   const modalOpen = showVersionHistory || showEquipmentSelector !== null;
   useEffect(() => {

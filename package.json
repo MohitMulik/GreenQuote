@@ -6,6 +6,7 @@
   "scripts": {
     "install:all": "npm --prefix greenquote ci",
     "dev": "npm --prefix greenquote run dev",
+    "mobile": "npm --prefix greenquote run start -w @greenquote/mobile",
     "build": "npm --prefix greenquote run build",
     "start": "npm --prefix greenquote run start",
     "lint": "npm --prefix greenquote run lint",

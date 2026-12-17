@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Building2, ShieldCheck, FileCheck, CheckCircle2, ArrowRight, Lock, Check } from "lucide-react";
+import { Building2, ShieldCheck, FileCheck, CheckCircle2, ArrowRight, Lock, Check, Loader2 } from "lucide-react";
+import { apiFetch, readApiError } from "@/lib/api";
 
 const STEPS = [
   { id: 1, label: "Business" },
@@ -22,7 +23,7 @@ const backButtonClass =
 export default function ContractorOnboardingPage() {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
-  // Step 1: Business Profile (FR-201)
+  // Step 1: Business & Owner Account Profile (FR-201)
   const [business, setBusiness] = useState({
     legalName: "SunVolt Green Energy Pvt. Ltd.",
     tradeName: "SunVolt Solar",
@@ -32,6 +33,13 @@ export default function ContractorOnboardingPage() {
     state: "UP",
     zipCode: "201309",
     categories: ["heat_pump", "solar"],
+  });
+
+  const [owner, setOwner] = useState({
+    fullName: "",
+    email: "",
+    phone: "+91 98110 54321",
+    password: "",
   });
 
   // Step 2: License & Insurance (FR-203)
@@ -56,6 +64,58 @@ export default function ContractorOnboardingPage() {
   // Step 4: Agreement (FR-205)
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [registrationResult, setRegistrationResult] = useState<{
+    contractorId: string;
+    qrCodeDataUrl?: string;
+  } | null>(null);
+
+  async function handleSubmitApplication() {
+    setSubmitError(null);
+    if (!owner.fullName.trim() || !owner.email.trim() || owner.password.length < 8) {
+      setSubmitError("Enter the authorised owner's name, email, and a password (at least 8 characters) in Step 1.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await apiFetch("/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          legalName: business.legalName.trim(),
+          tradeName: business.tradeName.trim() || undefined,
+          gstin: business.gstin.trim().toUpperCase(),
+          businessAddress: {
+            street: business.street.trim(),
+            city: business.city.trim(),
+            state: business.state.trim().toUpperCase().slice(0, 2),
+            pinCode: business.zipCode.trim(),
+          },
+          owner: {
+            fullName: owner.fullName.trim(),
+            email: owner.email.trim(),
+            phone: owner.phone.trim(),
+            password: owner.password,
+          },
+          platformAgreement: {
+            version: "2026-v1",
+            accepted: true,
+          },
+        }),
+      });
+      if (!res.ok) {
+        setSubmitError(await readApiError(res, "Could not submit partner registration."));
+        return;
+      }
+      const data = (await res.json()) as { contractorId: string; qrCodeDataUrl?: string };
+      setRegistrationResult(data);
+      setSubmitted(true);
+    } catch {
+      setSubmitError("Couldn't reach the server. Please check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-8 text-ink sm:px-6 sm:py-12 lg:px-8">
@@ -160,6 +220,99 @@ export default function ContractorOnboardingPage() {
                   autoComplete="street-address"
                   value={business.street}
                   onChange={(e) => setBusiness({ ...business, street: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="city" className={labelClass}>
+                  City
+                </label>
+                <input
+                  id="city"
+                  type="text"
+                  value={business.city}
+                  onChange={(e) => setBusiness({ ...business, city: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="state" className={labelClass}>
+                    State (2-letter)
+                  </label>
+                  <input
+                    id="state"
+                    type="text"
+                    maxLength={2}
+                    value={business.state}
+                    onChange={(e) => setBusiness({ ...business, state: e.target.value.toUpperCase() })}
+                    className={`${inputClass} uppercase`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pin-code" className={labelClass}>
+                    PIN code
+                  </label>
+                  <input
+                    id="pin-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={business.zipCode}
+                    onChange={(e) => setBusiness({ ...business, zipCode: e.target.value })}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="owner-name" className={labelClass}>
+                  Authorised owner name
+                </label>
+                <input
+                  id="owner-name"
+                  type="text"
+                  placeholder="e.g. Ananya Deshmukh"
+                  value={owner.fullName}
+                  onChange={(e) => setOwner({ ...owner, fullName: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="owner-email" className={labelClass}>
+                  Work email
+                </label>
+                <input
+                  id="owner-email"
+                  type="email"
+                  placeholder="owner@company.in"
+                  value={owner.email}
+                  onChange={(e) => setOwner({ ...owner, email: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="owner-phone" className={labelClass}>
+                  Mobile number
+                </label>
+                <input
+                  id="owner-phone"
+                  type="tel"
+                  value={owner.phone}
+                  onChange={(e) => setOwner({ ...owner, phone: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="owner-password" className={labelClass}>
+                  Account password (min 8 chars)
+                </label>
+                <input
+                  id="owner-password"
+                  type="password"
+                  minLength={8}
+                  placeholder="Create password"
+                  value={owner.password}
+                  onChange={(e) => setOwner({ ...owner, password: e.target.value })}
                   className={inputClass}
                 />
               </div>
@@ -309,18 +462,32 @@ export default function ContractorOnboardingPage() {
               </span>
             </label>
 
+            {submitError && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {submitError}
+              </p>
+            )}
+
             {submitted ? (
-              <div role="status" className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
+              <div role="status" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
                 <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" aria-hidden />
                 <h3 className="font-display text-base font-semibold text-ink">Application submitted</h3>
-                <p className="mx-auto max-w-sm text-sm text-ink-soft">
-                  Our operations team checks your licence and insurance within 4 business hours.
+                <p className="mx-auto max-w-md text-sm text-ink-soft">
+                  Partner ID <span className="font-mono font-semibold text-ink">{registrationResult?.contractorId}</span> is queued for KYB verification.
+                  Operations reviews licence and GSTIN details within 4 business hours.
                 </p>
+                {registrationResult?.qrCodeDataUrl && (
+                  <div className="mx-auto max-w-xs rounded-xl border border-emerald-200 bg-white p-3">
+                    <p className="mb-2 text-xs font-semibold text-ink">Scan to set up 2FA authenticator</p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={registrationResult.qrCodeDataUrl} alt="Authenticator QR code" className="mx-auto h-36 w-36" />
+                  </div>
+                )}
                 <Link
-                  href="/contractor/pipeline"
+                  href="/contractor/login"
                   className="mt-2 inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700"
                 >
-                  Go to your pipeline
+                  Sign in to your account
                 </Link>
               </div>
             ) : (
@@ -330,11 +497,17 @@ export default function ContractorOnboardingPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={!agreementAccepted}
-                  onClick={() => setSubmitted(true)}
+                  disabled={!agreementAccepted || submitting}
+                  onClick={() => void handleSubmitApplication()}
                   className={primaryButtonClass}
                 >
-                  Submit application
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Submitting…
+                    </>
+                  ) : (
+                    "Submit application"
+                  )}
                 </button>
               </div>
             )}
