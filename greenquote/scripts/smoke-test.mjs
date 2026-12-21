@@ -215,6 +215,26 @@ async function main() {
   res = await vikram.request("/v1/admin/lenders/lnd_sbi/reject", { method: "POST", body: { reason: "Restore not approved" } });
   check("Reject clears pending change", res.status === 200 && !res.json?.lender?.pendingChange);
 
+  console.log("Admin analytics, incentives, lender & mobile parity");
+  res = await ayesha.request("/v1/admin/analytics?timeframe=quarter");
+  check("GET /v1/admin/analytics → 200", res.status === 200 && Boolean(res.json?.originations));
+  res = await ayesha.request("/v1/admin/incentives");
+  check("GET /v1/admin/incentives → 200", res.status === 200 && Array.isArray(res.json?.programs));
+  res = await owner2.request("/v1/lender/dashboard");
+  check("Contractor cannot access lender dashboard API → 403", res.status === 403);
+  res = await ayesha.request("/v1/lender/dashboard?lenderId=lnd_sbi");
+  check("GET /v1/lender/dashboard → 200", res.status === 200 && Array.isArray(res.json?.rateTiers));
+  res = await anon.request("/v1/auth/login", {
+    method: "POST",
+    headers: { "x-client": "mobile" },
+    body: { email: "sanjay@apexhvac.com", password: PASSWORD },
+  });
+  check("Mobile login (x-client: mobile) returns Bearer accessToken", res.status === 200 && typeof res.json?.accessToken === "string");
+  res = await anon.request("/manifest.webmanifest");
+  check("GET /manifest.webmanifest → 200", res.status === 200);
+  res = await anon.request("/sw.js");
+  check("GET /sw.js → 200", res.status === 200);
+
   console.log("Security guards");
   if (isProduction) {
     res = await anon.request("/v1/system/seed", { method: "POST", body: {} });

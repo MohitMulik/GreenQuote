@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, Pressable, RefreshControl } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { calculateFinancingBreakdown, formatCurrency } from "@greenquote/shared";
 import { apiRequest } from "../api/client";
 import { Banner, Card, Field, PrimaryButton, StatusPill } from "../components/ui";
@@ -201,9 +202,9 @@ export function InstallerScreen() {
       <View style={styles.tabStrip}>
         {(
           [
-            { id: "pipeline", label: "Pipeline" },
-            { id: "new_quote", label: "New Quote" },
-            { id: "milestones", label: "Milestones" },
+            { id: "pipeline", label: "Pipeline", icon: "list-outline" as const },
+            { id: "new_quote", label: "New Quote", icon: "add-circle-outline" as const },
+            { id: "milestones", label: "Milestones", icon: "checkmark-done-outline" as const },
           ] as const
         ).map((t) => {
           const active = subTab === t.id;
@@ -213,6 +214,7 @@ export function InstallerScreen() {
               onPress={() => setSubTab(t.id)}
               style={[styles.tabPill, active && styles.tabPillActive]}
             >
+              <Ionicons name={t.icon} size={16} color={active ? COLORS.leafDark : COLORS.inkSoft} />
               <Text style={[styles.tabPillText, active && styles.tabPillTextActive]}>{t.label}</Text>
             </Pressable>
           );
@@ -358,7 +360,9 @@ const styles = StyleSheet.create({
   },
   tabPill: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 40,
+    flexDirection: "row",
+    gap: 6,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

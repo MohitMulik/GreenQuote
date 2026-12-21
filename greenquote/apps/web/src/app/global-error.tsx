@@ -4,7 +4,6 @@ import Link from "next/link";
 import { AlertOctagon, RotateCcw } from "lucide-react";
 
 export default function GlobalError({
-  error,
   reset,
 }: {
   error: Error & { digest?: string };
@@ -12,26 +11,27 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
-      <body className="antialiased bg-slate-50 text-slate-900 flex items-center justify-center min-h-screen p-4">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center">
-          <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto mb-4">
-            <AlertOctagon className="w-6 h-6" />
+      <body className="flex min-h-dvh items-center justify-center bg-mist p-4 text-ink antialiased">
+        <div className="w-full max-w-md rounded-2xl border border-line bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600">
+            <AlertOctagon className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">Application Error</h1>
-          <p className="text-sm text-slate-600 mb-6">
-            A critical application error occurred. Please refresh or return to the landing page.
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">Application error</h1>
+          <p className="mt-2 text-sm text-ink-soft">
+            A critical application error occurred. Please refresh or return to the home page.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button
+              type="button"
               onClick={() => reset()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-leaf px-5 text-sm font-semibold text-white transition-colors hover:bg-leaf-dark sm:w-auto"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="h-4 w-4" aria-hidden />
               Reload application
             </button>
             <Link
               href="/"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line bg-white px-5 text-sm font-semibold text-ink transition-colors hover:bg-mist sm:w-auto"
             >
               Back to Home
             </Link>

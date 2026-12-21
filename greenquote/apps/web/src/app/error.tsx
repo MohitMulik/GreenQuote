@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, RotateCcw, Home } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 
 export default function ErrorBoundary({
   error,
@@ -12,44 +13,45 @@ export default function ErrorBoundary({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Log unexpected client exceptions
     console.error("Next.js App Router boundary caught error:", error);
   }, [error]);
 
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4 py-16">
-      <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center">
-        <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto mb-4">
-          <AlertTriangle className="w-6 h-6" />
+    <main className="flex min-h-dvh items-center justify-center bg-mist px-4 py-16">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-white p-8 text-center shadow-sm">
+        <BrandMark className="mx-auto mb-5 h-10 w-10" />
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-amber-200 bg-amber-50 text-amber-600">
+          <AlertTriangle className="h-6 w-6" aria-hidden />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">Something went wrong</h2>
-        <p className="text-sm text-slate-600 mb-6">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">Something went wrong</h1>
+        <p className="mt-2 text-sm text-ink-soft">
           We encountered an unexpected interface error. Your session data is preserved.
         </p>
 
         {error.message && (
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-500 font-mono text-left mb-6 overflow-x-auto">
+          <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-mist p-3 text-left font-mono text-xs text-ink-muted">
             {error.message}
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <button
+            type="button"
             onClick={() => reset()}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition shadow-sm"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-leaf px-5 text-sm font-semibold text-white transition-colors hover:bg-leaf-dark sm:w-auto"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="h-4 w-4" aria-hidden />
             Try again
           </button>
           <Link
             href="/"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold px-5 py-2.5 rounded-xl transition"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white px-5 text-sm font-semibold text-ink transition-colors hover:bg-mist sm:w-auto"
           >
-            <Home className="w-4 h-4" />
+            <Home className="h-4 w-4" aria-hidden />
             Home
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -34,6 +34,20 @@ export const metadata: Metadata = {
     "Installers send Good / Better / Best rooftop solar quotes with the PM Surya Ghar subsidy already deducted and a monthly EMI from partner lenders. Homeowners compare offers and e-sign from their phone.",
   applicationName: "GreenQuote",
   formatDetection: { telephone: false },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    title: "GreenQuote — Rooftop solar quotes with the EMI built in",
+    description:
+      "PM Surya Ghar subsidy deducted upfront, multi-lender soft CIBIL offers, and RBI KFS e-Sign.",
+    images: [{ url: "/og-banner.png", width: 1200, height: 630, alt: "GreenQuote Solar Financing" }],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
