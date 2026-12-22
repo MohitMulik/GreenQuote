@@ -16,8 +16,11 @@ import {
   RefreshCw,
   AlertCircle,
   LogIn,
+  MessageSquare,
+  X,
 } from "lucide-react";
 import { formatCurrency } from "@greenquote/shared";
+import { QuoteChatPanel } from "@/components/quote-chat-panel";
 import { apiFetch, readApiError } from "@/lib/api";
 
 interface PipelineDeal {
@@ -111,6 +114,7 @@ export default function ContractorPipelinePage() {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [chatDeal, setChatDeal] = useState<PipelineDeal | null>(null);
 
   const fetchPipeline = useCallback(async () => {
     setLoading(true);
@@ -524,6 +528,16 @@ export default function ContractorPipelinePage() {
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                     </Link>
                   )}
+                  {!isDemoMode && (
+                    <button
+                      type="button"
+                      onClick={() => setChatDeal(deal)}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink hover:bg-mist"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                      <span>Chat</span>
+                    </button>
+                  )}
                   <Link
                     href={`/quote/${deal.linkToken}`}
                     target="_blank"
@@ -586,6 +600,16 @@ export default function ContractorPipelinePage() {
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                           </Link>
                         )}
+                        {!isDemoMode && (
+                          <button
+                            type="button"
+                            onClick={() => setChatDeal(deal)}
+                            className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink transition-colors hover:bg-mist"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                            <span>Chat</span>
+                          </button>
+                        )}
                         <Link
                           href={`/quote/${deal.linkToken}`}
                           target="_blank"
@@ -605,6 +629,36 @@ export default function ContractorPipelinePage() {
           </div>
         )}
       </section>
+
+      {chatDeal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setChatDeal(null);
+          }}
+        >
+          <div className="w-full max-w-lg rounded-t-2xl bg-mist p-4 shadow-xl sm:rounded-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-semibold text-ink">
+                {chatDeal.customerName} · {chatDeal.selectedOption}
+              </p>
+              <button
+                type="button"
+                onClick={() => setChatDeal(null)}
+                aria-label="Close chat"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-white hover:text-ink"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            <QuoteChatPanel
+              quoteId={chatDeal.id}
+              title="Homeowner messages"
+              placeholder="Reply to the homeowner…"
+            />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -14,9 +14,11 @@ const DEMO_ACCOUNTS = [
 export function LoginScreen({
   onAuthenticated,
   onOpenHomeownerQuote,
+  onOpenOnboarding,
 }: {
   onAuthenticated: (user: SessionUser) => void;
   onOpenHomeownerQuote: (token: string) => void;
+  onOpenOnboarding: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -129,6 +131,11 @@ export function LoginScreen({
             </Pressable>
           ))}
         </View>
+        <PrimaryButton
+          title="Register as Partner Installer"
+          variant="secondary"
+          onPress={onOpenOnboarding}
+        />
       </Card>
 
       <Card>

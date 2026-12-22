@@ -26,6 +26,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://greenquote.in"),
   title: {
     default: "GreenQuote — Rooftop solar quotes with the EMI built in",
     template: "%s · GreenQuote",

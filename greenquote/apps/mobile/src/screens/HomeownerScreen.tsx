@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, Pressable } from "react-native";
 import { calculateFinancingBreakdown, formatCurrency } from "@greenquote/shared";
 import { apiRequest, setAccessToken } from "../api/client";
+import { QuoteChatBox } from "../components/QuoteChatBox";
 import { Banner, Card, Field, PrimaryButton, StatusPill } from "../components/ui";
 import { COLORS } from "../theme";
 
@@ -27,6 +28,12 @@ interface LenderOffer {
   amountFinancedMinor: number;
   totalCostOfCreditMinor: number;
   status: string;
+}
+
+interface HomeownerMilestone {
+  _id: string;
+  status: string;
+  rescissionStatus?: string;
 }
 
 export function HomeownerScreen({
@@ -58,6 +65,8 @@ export function HomeownerScreen({
   const [signatureName, setSignatureName] = useState("");
   const [kfsAgreed, setKfsAgreed] = useState(false);
   const [signedLoanId, setSignedLoanId] = useState<string | null>(null);
+  const [milestone, setMilestone] = useState<HomeownerMilestone | null>(null);
+  const [rescindReason, setRescindReason] = useState("Changed my mind during 3-day cooling-off");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +94,17 @@ export function HomeownerScreen({
   useEffect(() => {
     void loadQuote(tokenInput);
   }, [loadQuote, tokenInput]);
+
+  async function loadSignedMilestone(loanId: string) {
+    try {
+      const res = await apiRequest<HomeownerMilestone[]>(`/v1/milestones/${encodeURIComponent(loanId)}`);
+      if (Array.isArray(res) && res[0]) {
+        setMilestone(res[0]);
+      }
+    } catch {
+      // Optional milestone fetch
+    }
+  }
 
   async function handleRequestOtp() {
     setBusy(true);
@@ -186,10 +206,52 @@ export function HomeownerScreen({
           tilaAcknowledged: true,
         }),
       });
-      setSignedLoanId(res.loanId || selectedOfferId);
+      const finalLoanId = res.loanId || selectedOfferId;
+      setSignedLoanId(finalLoanId);
       setInfo("Agreement signed! 3-day RBI cooling-off period has started.");
+      await loadSignedMilestone(finalLoanId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "E-sign failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmInstall() {
+    if (!milestone) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiRequest("/v1/milestones/confirm-homeowner", {
+        method: "POST",
+        body: JSON.stringify({ milestoneId: milestone._id, confirmed: true }),
+      });
+      setInfo("Installation confirmed! Lender payout can release once cooling-off ends.");
+      if (signedLoanId) await loadSignedMilestone(signedLoanId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not confirm installation yet.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRescindLoan() {
+    if (!milestone) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiRequest("/v1/milestones/rescind", {
+        method: "POST",
+        body: JSON.stringify({
+          milestoneId: milestone._id,
+          reason: rescindReason.trim() || "Cancelled during cooling-off period",
+          acknowledgement: true,
+        }),
+      });
+      setInfo("Loan cancelled under the RBI 3-day cooling-off directive.");
+      if (signedLoanId) await loadSignedMilestone(signedLoanId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rescind loan.");
     } finally {
       setBusy(false);
     }
@@ -296,6 +358,10 @@ export function HomeownerScreen({
         </Card>
       )}
 
+      {quote && !masked && (
+        <QuoteChatBox quoteId={quote._id} title="Message Your Solar Installer" />
+      )}
+
       {quote && !masked && !signedLoanId && (
         <Card>
           <Text style={styles.cardTitle}>Check Bank Offers (Soft Pull)</Text>
@@ -363,11 +429,34 @@ export function HomeownerScreen({
 
       {signedLoanId && (
         <Card>
-          <StatusPill label="AGREEMENT SIGNED" tone="leaf" />
+          <StatusPill
+            label={milestone?.rescissionStatus === "rescinded" ? "LOAN CANCELLED" : "AGREEMENT SIGNED"}
+            tone={milestone?.rescissionStatus === "rescinded" ? "danger" : "leaf"}
+          />
           <Text style={styles.cardTitle}>Loan ID: {signedLoanId}</Text>
           <Text style={styles.mutedText}>
-            Your RBI 3-day cooling-off period is active. Funds will only release after installation and your completion confirmation.
+            Your RBI 3-day cooling-off period is active. Funds release only after installation and your completion confirmation.
           </Text>
+          {milestone && milestone.rescissionStatus !== "rescinded" && (
+            <View style={styles.signBox}>
+              <PrimaryButton
+                title="Confirm Installation Complete"
+                onPress={() => void handleConfirmInstall()}
+                loading={busy}
+              />
+              <Field
+                label="Cancellation Reason (3-Day Cooling-Off)"
+                value={rescindReason}
+                onChangeText={setRescindReason}
+              />
+              <PrimaryButton
+                title="Cancel Loan (Cooling-Off Rescission)"
+                variant="danger"
+                onPress={() => void handleRescindLoan()}
+                loading={busy}
+              />
+            </View>
+          )}
         </Card>
       )}
     </ScrollView>

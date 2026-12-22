@@ -235,6 +235,21 @@ async function main() {
   res = await anon.request("/sw.js");
   check("GET /sw.js → 200", res.status === 200);
 
+  console.log("Quote Chat (Homeowner ↔ Installer)");
+  const unauthClient = createClient();
+  res = await unauthClient.request(`/v1/quotes/${demoQuoteId}/messages`);
+  check("Unauthenticated quote chat → 401", res.status === 401, `status ${res.status}`);
+  res = await homeowner.request(`/v1/quotes/${demoQuoteId}/messages`, {
+    method: "POST",
+    body: { body: "Does this include net-metering?" },
+  });
+  check("Homeowner posts quote message → 201", res.status === 201 && res.json?.message?.senderRole === "homeowner");
+  res = await owner2.request(`/v1/quotes/${demoQuoteId}/messages`, {
+    method: "POST",
+    body: { body: "Yes, DISCOM net-metering is included." },
+  });
+  check("Contractor replies to quote message → 201", res.status === 201 && res.json?.message?.senderRole === "contractor");
+
   console.log("Security guards");
   if (isProduction) {
     res = await anon.request("/v1/system/seed", { method: "POST", body: {} });

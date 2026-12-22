@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { formatCurrency, calculateFinancingBreakdown, IncentiveItem } from "@greenquote/shared";
+import { QuoteChatPanel } from "@/components/quote-chat-panel";
 import { apiFetch, readApiError } from "@/lib/api";
 import { BrandMark } from "@/components/brand-mark";
 
@@ -1901,6 +1902,12 @@ export default function HomeownerQuotePage() {
               </div>
             )}
           </>
+        )}
+
+        {isVerified && !requiresVerification && quoteId && (
+          <div className="mt-8">
+            <QuoteChatPanel quoteId={quoteId} />
+          </div>
         )}
       </main>
     </div>

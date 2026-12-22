@@ -56,6 +56,13 @@ export interface IQuoteDocument extends Document {
   otpHash?: string;
   otpExpiresAt?: Date;
   smsConsentRecorded: boolean;
+  messages?: Array<{
+    id: string;
+    senderRole: "homeowner" | "contractor" | "operations";
+    senderName: string;
+    body: string;
+    createdAt: Date;
+  }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -127,6 +134,15 @@ const QuoteSchema = new Schema<IQuoteDocument>(
     otpHash: String,
     otpExpiresAt: Date,
     smsConsentRecorded: { type: Boolean, default: false },
+    messages: [
+      {
+        id: { type: String, required: true },
+        senderRole: { type: String, enum: ["homeowner", "contractor", "operations"], required: true },
+        senderName: { type: String, required: true },
+        body: { type: String, required: true },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

@@ -39,6 +39,14 @@ function write(level: Level, contextOrMessage: unknown, message?: string) {
   } else {
     console.log(line);
   }
+
+  if (level === "error" && process.env.ERROR_WEBHOOK_URL) {
+    void fetch(process.env.ERROR_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: line,
+    }).catch(() => undefined);
+  }
 }
 
 export const logger = {

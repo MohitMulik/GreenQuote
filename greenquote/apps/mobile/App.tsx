@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { apiRequest, setAccessToken, type SessionUser } from "./src/api/client";
 import { LoginScreen } from "./src/screens/LoginScreen";
+import { OnboardingScreen } from "./src/screens/OnboardingScreen";
 import { InstallerScreen } from "./src/screens/InstallerScreen";
 import { HomeownerScreen } from "./src/screens/HomeownerScreen";
 import { OperationsLenderScreen } from "./src/screens/OperationsLenderScreen";
@@ -49,6 +50,7 @@ class MobileErrorBoundary extends React.Component<
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [homeownerToken, setHomeownerToken] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   async function handleSignOut() {
     try {
@@ -99,10 +101,13 @@ export default function App() {
                   setHomeownerToken(null);
                 }}
               />
+            ) : showOnboarding ? (
+              <OnboardingScreen onBack={() => setShowOnboarding(false)} />
             ) : (
               <LoginScreen
                 onAuthenticated={(nextUser) => setUser(nextUser)}
                 onOpenHomeownerQuote={(token) => setHomeownerToken(token)}
+                onOpenOnboarding={() => setShowOnboarding(true)}
               />
             )}
           </View>
